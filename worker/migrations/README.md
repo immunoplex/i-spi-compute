@@ -19,6 +19,7 @@ no-op.
 | 011 | `011_point_estimates_reference_manifest.sql` | `calib_controls`; estimate columns + `recovery_pct` on `calib_standards`; `control_reference` + `calib_controls_qc`; `calib_run.manifest`; `schema_version`; `control_for_fit` view | Required (curveRcore >= 0.7.0) |
 | 012 | `012_calib_weights_fit_options.sql` | `calib_weights_fit.fit_options` (options of the additive weights fit) and six fit-diagnostic columns for both models (`rhat_max`, `n_divergent`, `ess_min`, `ident_sd_ratio`, `resid_sd`, `resid_sd_ratio`); records calib_schema 0.7.1 | Required (curveRcore >= 0.7.1) before additive weights jobs |
 | 013 | `013_noise_model_setting.sql` | Settings row + meta for `noise_model` (`constant` default, `add_prop`); no table changes | Required (curveRbayes / curveRfreq >= 0.6.0) before offering the setting in I-SPI |
+| 014 | `014_hook_handling_setting.sql` | Settings rows + meta for `hook_handling` (system default `mask`), `hook_mask_sd` (1) and `hook_mask_max_levels` (0 = no cap); pins every study with stored fits to its own `apply_prozone` mapped to `correct`/`none` (`param_user = '__migration_014__'`); no table changes | Required (curveRcore >= 0.9.0, i-spi-compute >= 1.4.0) when rolling the 1.4.0 worker; without it the worker maps `apply_prozone` (no masking) |
 | — | `bayes_keying_migration.sql` | Re-keys `bayes_ensemble` / `bayes_pareto_k` | **Legacy** (old batch calculator) |
 
 ## After 011: one-off backfill

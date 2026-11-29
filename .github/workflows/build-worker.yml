@@ -85,11 +85,14 @@ env:
   # add_prop with a blank floor for sigma_add (frequentist), blanks out of the
   # Bayesian likelihood. Apply migration 013 when rolling an image with these
   # pins, before I-SPI offers the noise_model setting.
-  CURVERCORE_REF: v0.8.0
+  # v0.9.0 (curveRcore) + v0.6.2 (curveRfreq) + v0.6.1 (curveRbayes): hook
+  # (prozone) detection and masking (setting hook_handling; system default
+  # "mask"). Apply migration 014 when rolling an image with these pins.
+  CURVERCORE_REF: v0.9.0
   # v0.6.1: robust blank floor (contaminated blanks left out) and outlier-
-  # resistant pooled noise terms (frequentist add_prop).
-  CURVERFREQ_REF: v0.6.1
-  CURVERBAYES_REF: v0.6.0
+  # resistant pooled noise terms (frequentist add_prop). v0.6.2: curveRcore 0.9.0.
+  CURVERFREQ_REF: v0.6.2
+  CURVERBAYES_REF: v0.6.1
   CURVERWEIGHTS_REF: v0.3.1
   # CmdStan used to compile the Stan models. Pinned for reproducible builds; see
   # the CmdStan section of worker/worker.Dockerfile.

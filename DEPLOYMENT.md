@@ -196,7 +196,10 @@ fixtures):**
 | --- | --- | --- | --- |
 | `is_log_response` | `true` | `preprocess_standards(is_log_response=)` + fitters | log-transform the response/MFI axis. Was a hardcoded `TRUE`; now resolved (a study may override it) |
 | `is_log_independent` | `true` | `preprocess_standards(is_log_independent=)` + fitters | log-transform the concentration axis. Was hardcoded `TRUE` |
-| `apply_prozone` | `true` | `preprocess_standards(apply_prozone=)` | prozone (hook-effect) correction. Was hardcoded `TRUE` |
+| `hook_handling` | `mask` (migration 014) | `preprocess_standards(hook_handling=)` | hook (prozone) handling, curveRcore >= 0.9.0: `none`, `correct` (legacy reflection) or `mask` (detect the hook per curve, mask the affected top levels, `exclusion_reason = 'prozone'`). Migration 014 pins every study with stored fits to its own `apply_prozone` (`correct`/`none`). A person-set `apply_prozone` at a more specific tier than `hook_handling` wins (mapped). CLI `--hook_handling` overrides for one job. Recorded in `calib_run.params.hook` |
+| `hook_mask_sd` | `1` | `preprocess_standards(hook_mask_sd=)` | detection threshold in noise SDs (0.5-5; out of range -> 1). The noise is the group's add_prop model fitted to the standards at or below each peak (`group_hook_noise()`) |
+| `hook_mask_max_levels` | `0` | `preprocess_standards(hook_mask_max_levels=)` | most levels masked per curve; `0` = no cap |
+| `apply_prozone` | `true` | mapped to `hook_handling` | legacy: used when `hook_handling` is unresolved (DB before migration 014) or set by a person at a more specific tier. Was hardcoded `TRUE` |
 | `standard_curve_concentration` | `10000` | `antigen_settings=` / `std_curve_conc=` | top-standard concentration (arbitrary units at the `10000` placeholder). A per-antigen override (tier 5) supplies the real value. The worker keeps a **hard-stop** if this is unresolvable — effectively never fires now that `__system__` seeds `10000`, kept as a low-cost, consistent safety net |
 | `l_asy_min_constraint` / `l_asy_max_constraint` / `l_asy_constraint_method` | `0` / `0` / `default` | (fitter lower-asymptote constraints) | migrated from `xmap_antigen_family`; presently informational unless the fitter consumes them |
 
