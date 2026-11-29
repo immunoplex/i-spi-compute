@@ -677,8 +677,14 @@ save_calib <- function(conn, flat, schema = "madi_results", verbose = TRUE) {
 
   DBI::dbBegin(conn)
   ok <- tryCatch({
-    # run provenance (job-level upsert)
-    if (!is.null(flat$run)) .upsert_run(conn, schema, flat$run)
+    # run provenance (job-level upsert). A job saves one fit group at a time
+    # into the same calib_run row, so the group's own settings go into a
+    # curve-keyed record (params.groups) that the upsert merges.
+    if (!is.null(flat$run)) {
+      run <- flat$run
+      run$params <- .with_group_record(run$params[1], ids)
+      .upsert_run(conn, schema, run, curve_ids = ids)
+    }
 
     # clear prior rows for these curves+method. Deleting calib_fit cascades to
     # param/gate/loo; grid/samples/diagnostics reference curve_lookup so delete
@@ -770,13 +776,71 @@ save_calib <- function(conn, flat, schema = "madi_results", verbose = TRUE) {
   invisible(nrow(df))
 }
 
-.upsert_run <- function(conn, schema, run) {
+# Keys of calib_run.params that belong to one fit group (antigen x feature),
+# not to the whole job.
+.GROUP_PARAM_KEYS <- c("noise_model", "noise_params", "response_offset",
+                       "response_adjustment", "hook")
+
+# Add params.groups = [ {curve_ids, noise_model, noise_params, response_offset,
+# response_adjustment, hook (without its per-curve rows)} ] for the group being
+# saved. Readers find a curve's group by curve_id; the top-level keys stay (the
+# last group saved) for readers that predate the record.
+.with_group_record <- function(params_json, curve_ids) {
+  if (length(params_json) != 1L || is.na(params_json) || !nzchar(params_json))
+    return(params_json)
+  p <- tryCatch(jsonlite::fromJSON(params_json, simplifyVector = FALSE),
+                error = function(e) NULL)
+  if (!is.list(p) || is.null(names(p))) return(params_json)
+  g <- p[intersect(names(p), .GROUP_PARAM_KEYS)]
+  if (is.list(g$hook)) g$hook$curves <- NULL
+  ids <- sort(unique(as.numeric(curve_ids)))
+  g$curve_ids <- as.list(ids[is.finite(ids)])
+  p$groups <- list(g)
+  as.character(jsonlite::toJSON(p, auto_unbox = TRUE, null = "null", digits = NA))
+}
+
+# SQL array literal of curve ids (numbers only, so safe to splice).
+.sql_id_array <- function(ids) {
+  ids <- suppressWarnings(as.numeric(ids)); ids <- ids[is.finite(ids)]
+  if (!length(ids)) return("ARRAY[]::numeric[]")
+  sprintf("ARRAY[%s]::numeric[]", paste(format(ids, scientific = FALSE, trim = TRUE), collapse = ","))
+}
+
+# Upsert the job's calib_run row. Each fit group of the job calls this (the
+# groups may run in parallel); on conflict the params are MERGED, atomically
+# under the row lock the upsert takes:
+#   * top-level keys from the group being saved (as before);
+#   * params.groups: earlier groups' records kept unless they share a curve_id
+#     with this one (a retried group replaces its record), this group appended;
+#   * params.hook.curves: earlier groups' per-curve hook rows kept unless the
+#     curve is in this group, this group's rows appended.
+# Before i-spi-compute 1.4.1 the params were replaced, so a job kept only its
+# last group's noise model, response adjustment and hook summary.
+.upsert_run <- function(conn, schema, run, curve_ids = numeric(0)) {
+  ids <- .sql_id_array(curve_ids)
+  arr <- function(x) sprintf("CASE WHEN jsonb_typeof(%s) = 'array' THEN %s ELSE '[]'::jsonb END", x, x)
+  merge_sql <- paste0(
+    "CASE WHEN EXCLUDED.params IS NULL OR cr.params IS NULL
+          THEN COALESCE(EXCLUDED.params, cr.params) ELSE
+       EXCLUDED.params
+       || jsonb_build_object('groups',
+            COALESCE((SELECT jsonb_agg(g) FROM jsonb_array_elements(", arr("cr.params -> 'groups'"), ") g
+                       WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(", arr("g -> 'curve_ids'"), ") c
+                                          WHERE c::numeric = ANY(", ids, "))), '[]'::jsonb)
+            || ", arr("EXCLUDED.params -> 'groups'"), ")
+       || CASE WHEN jsonb_typeof(EXCLUDED.params -> 'hook') = 'object' THEN
+            jsonb_build_object('hook', (EXCLUDED.params -> 'hook') || jsonb_build_object('curves',
+              COALESCE((SELECT jsonb_agg(e) FROM jsonb_array_elements(", arr("cr.params -> 'hook' -> 'curves'"), ") e
+                         WHERE NOT ((e ->> 'curve_id')::numeric = ANY(", ids, "))), '[]'::jsonb)
+              || ", arr("EXCLUDED.params -> 'hook' -> 'curves'"), "))
+          ELSE '{}'::jsonb END
+     END")
   DBI::dbExecute(conn, sprintf(
-    "INSERT INTO %s.calib_run (job_id, method, package, version, best_model, params, status, finished_at)
+    "INSERT INTO %s.calib_run AS cr (job_id, method, package, version, best_model, params, status, finished_at)
        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, now())
      ON CONFLICT (job_id) DO UPDATE SET
        method=EXCLUDED.method, package=EXCLUDED.package, version=EXCLUDED.version,
-       best_model=EXCLUDED.best_model, params=EXCLUDED.params,
+       best_model=EXCLUDED.best_model, params=%s,
        status=EXCLUDED.status, finished_at=now()",
     schema,
     DBI::dbQuoteLiteral(conn, run$job_id[1]),
@@ -785,7 +849,8 @@ save_calib <- function(conn, flat, schema = "madi_results", verbose = TRUE) {
     DBI::dbQuoteLiteral(conn, run$version[1] %||% NA),
     DBI::dbQuoteLiteral(conn, run$best_model[1] %||% NA),
     DBI::dbQuoteLiteral(conn, run$params[1] %||% NA),
-    DBI::dbQuoteLiteral(conn, run$status[1] %||% "completed")))
+    DBI::dbQuoteLiteral(conn, run$status[1] %||% "completed"),
+    merge_sql))
   # Release manifest (migration 011). Written only where the column exists, so a
   # worker on curveRcore >= 0.7.0 still runs against an un-migrated database.
   man <- run$manifest[1] %||% NA_character_

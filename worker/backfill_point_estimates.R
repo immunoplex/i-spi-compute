@@ -100,6 +100,22 @@ bf_targets <- function(conn, curve_ids = NULL, method = NULL, limit = NULL) {
   tg
 }
 
+# gp.p = the run params that apply to curve f.curve_id: its fit-group record in
+# params.groups (i-spi-compute >= 1.4.1), else the run's top-level params. A job
+# saves one group at a time into one calib_run row; the record keeps each
+# group's noise model and response adjustment. (No '%' here: bf_load sprintf()s.)
+BF_GROUP_PARAMS_JOIN <- "
+  LEFT JOIN LATERAL (
+    SELECT COALESCE((
+      SELECT g FROM jsonb_array_elements(
+               CASE WHEN jsonb_typeof(r.params::jsonb -> 'groups') = 'array'
+                    THEN r.params::jsonb -> 'groups' ELSE '[]'::jsonb END) g
+       WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+                       CASE WHEN jsonb_typeof(g -> 'curve_ids') = 'array'
+                            THEN g -> 'curve_ids' ELSE '[]'::jsonb END) c
+                      WHERE c::numeric = f.curve_id)
+       LIMIT 1), r.params::jsonb) AS p) gp ON TRUE"
+
 # Everything stored for a batch of curve_ids, best model only.
 bf_load <- function(conn, curve_ids) {
   ids <- .in_ids(curve_ids)
@@ -127,18 +143,20 @@ bf_load <- function(conn, curve_ids) {
     draws = draws,
     # noise model and response adjustment as recorded in the run's params
     # (curveR >= 0.6.0); NULL for older runs = constant noise, no adjustment.
-    noise_model = q("SELECT f.curve_id, f.method,
-                            r.params::jsonb ->> 'noise_model' AS noise_model
+    # The curve's own fit-group record (params.groups, i-spi-compute >= 1.4.1)
+    # when there is one; older runs only have the top-level keys, which hold the
+    # job's LAST group (right for single-group jobs only).
+    noise_model = q(paste0("SELECT f.curve_id, f.method, gp.p ->> 'noise_model' AS noise_model
                        FROM madi_results.calib_fit f
-                       LEFT JOIN madi_results.calib_run r ON r.job_id = f.job_id
-                      WHERE f.is_best AND f.curve_id IN (%s)"),
-    adjustment = q("SELECT f.curve_id, f.method,
-                           (r.params::jsonb -> 'response_adjustment' ->> 'blank_value')::float8    AS blank_value,
-                           (r.params::jsonb -> 'response_adjustment' ->> 'offset')::float8         AS offset,
-                           (r.params::jsonb -> 'response_adjustment' ->> 'response_floor')::float8 AS response_floor
+                       LEFT JOIN madi_results.calib_run r ON r.job_id = f.job_id ", BF_GROUP_PARAMS_JOIN, "
+                      WHERE f.is_best AND f.curve_id IN (%s)")),
+    adjustment = q(paste0("SELECT f.curve_id, f.method,
+                           (gp.p -> 'response_adjustment' ->> 'blank_value')::float8    AS blank_value,
+                           (gp.p -> 'response_adjustment' ->> 'offset')::float8         AS offset,
+                           (gp.p -> 'response_adjustment' ->> 'response_floor')::float8 AS response_floor
                       FROM madi_results.calib_fit f
-                      LEFT JOIN madi_results.calib_run r ON r.job_id = f.job_id
-                     WHERE f.is_best AND f.curve_id IN (%s)"),
+                      LEFT JOIN madi_results.calib_run r ON r.job_id = f.job_id ", BF_GROUP_PARAMS_JOIN, "
+                     WHERE f.is_best AND f.curve_id IN (%s)")),
     x_scale = q("SELECT curve_id, method,
                         bool_and(abs(predicted_concentration - predicted_log10_concentration) < 1e-9) AS log_x
                    FROM madi_results.calib_samples
