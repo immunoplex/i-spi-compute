@@ -15,7 +15,10 @@
 #   2. set the row-level `included` flag from `masked`
 #   3. group_response_adjustment() (one blank value and one offset for values
 #      <= 0, decided by standards/controls/samples, never blanks), then
-#      preprocess_standards() → concentration column
+#      preprocess_standards() → concentration column. With hook_handling =
+#      "mask" (curveRcore >= 0.9.0) the group noise is estimated first
+#      (group_hook_noise()) and preprocess masks the hooked top levels
+#      (exclusion_reason 'prozone'); "correct" is the legacy reflection.
 #   4. dispatch: curveRbayes::fit_calibration_bayes()   (hierarchical, pooled)
 #             or curveRfreq::fit_calibration_freq_multiplate()  (independent)
 #      both with the group's noise_model and response adjustment
@@ -219,7 +222,7 @@ fetch_blank_options <- function(conn, std) {
 # coerce at the point of use. IN-list binding (RPostgres won't bind = ANY).
 fetch_resolved_settings <- function(conn, curve_ids) {
   df <- tryCatch(DBI::dbGetQuery(conn, sprintf(
-    "SELECT curve_id, param_name, param_data_type, value_text
+    "SELECT curve_id, param_name, param_data_type, value_text, tier_rank
        FROM madi_results.resolve_settings_batch(ARRAY[%s]::bigint[])", .in_ids(curve_ids))),
     error = function(e) { message("  (settings resolve failed: ", conditionMessage(e), ")"); data.frame() })
   df
@@ -240,6 +243,19 @@ make_settings_accessor <- function(resolved) {
     if (!nrow(hit)) return(default)
     v <- hit$value_text[1]
     if (is.null(v) || is.na(v)) default else v
+  }
+}
+# Tier of the resolved value (0 = system default ... 5 = full key), or NA when
+# the parameter is unresolved or the resolver predates tier_rank.
+make_settings_tier <- function(resolved) {
+  if (is.null(resolved) || !nrow(resolved) || !("tier_rank" %in% names(resolved)))
+    return(function(cid, param) NA_integer_)
+  by_cid <- split(resolved, as.character(resolved$curve_id))
+  function(cid, param) {
+    r <- by_cid[[as.character(cid)]]
+    if (is.null(r)) return(NA_integer_)
+    t <- r$tier_rank[r$param_name == param]
+    if (length(t)) as.integer(t[1]) else NA_integer_
   }
 }
 # Typed coercions from the text the resolver returns.
@@ -287,6 +303,76 @@ make_pick <- function(P) {
 .valid_noise_model <- function(x) {
   x <- tolower(trimws(x %||% ""))
   if (length(x) != 1L || is.na(x) || !(x %in% .NOISE_MODELS)) "constant" else x
+}
+
+# ── hook (prozone) handling (curveRcore >= 0.9.0) ────────────────────────────
+#   none     no correction, no masking
+#   correct  legacy reflection (curveRcore::correct_prozone) = apply_prozone TRUE
+#   mask     detect the hook per curve and mask the affected top levels
+# Resolution (per group, CLI > cascade):
+#   * hook_handling from the cascade;
+#   * but a person-set apply_prozone at a MORE specific tier than hook_handling
+#     wins, mapped TRUE -> correct, FALSE -> none (honours settings made in the
+#     UI before hook_handling existed, or still made through apply_prozone);
+#   * no hook_handling at all (DB before migration 014): map apply_prozone.
+.HOOK_HANDLING <- c("none", "correct", "mask")
+.valid_hook_handling <- function(x) {
+  x <- tolower(trimws(x %||% ""))
+  if (length(x) != 1L || is.na(x) || !(x %in% .HOOK_HANDLING)) NA_character_ else x
+}
+resolve_hook_settings <- function(cid, sget, stier, pick) {
+  ap    <- sget(cid, "apply_prozone", NULL)
+  ap_t  <- stier(cid, "apply_prozone")
+  hh    <- .valid_hook_handling(sget(cid, "hook_handling", NULL))
+  hh_t  <- stier(cid, "hook_handling")
+  mapped <- if (.as_bool(ap, TRUE)) "correct" else "none"
+  src <- if (is.na(hh)) "apply_prozone"
+         else if (!is.null(ap) && !is.na(ap_t) && !is.na(hh_t) && ap_t > hh_t) "apply_prozone"
+         else "hook_handling"
+  handling <- if (src == "hook_handling") hh else mapped
+  cli <- .valid_hook_handling(pick("hook_handling", NULL, NA_character_))
+  if (!is.na(cli)) { handling <- cli; src <- "cli" }
+  # Threshold in noise SDs: allowed 0.5-5, anything else -> 1 (the measured default).
+  sd <- .as_num(pick("hook_mask_sd", sget(cid, "hook_mask_sd", NULL), "1"), 1)
+  if (!(sd >= 0.5 && sd <= 5)) sd <- 1
+  # Cap on levels masked per curve: integer >= 0; 0 = no cap.
+  ml <- .as_num(pick("hook_mask_max_levels", sget(cid, "hook_mask_max_levels", NULL), "0"), 0)
+  ml <- if (is.finite(ml) && ml >= 0) as.integer(round(ml)) else 0L
+  list(handling = handling, source = src, mask_sd = sd, max_levels = ml)
+}
+# Parameters of the largest model fitted (the minimum-levels guard keeps n + 1).
+.max_n_params <- function(models)
+  if (any(grepl("5$", models))) 5L else 4L
+
+# Group noise for hook detection: the additive + proportional model fitted to
+# the standards at or below each curve's peak (the hook cannot inflate it),
+# evaluated by curveRcore at each peak. Detection is on the raw response plus
+# the group offset, so blanks are not subtracted here. NULL on failure (then
+# curveRcore falls back to the replicate SD, which needs replicate wells).
+group_hook_noise <- function(sg, gb, adj) {
+  tryCatch({
+    is_log <- gb$study_params$is_log_response
+    off <- if (isTRUE(is_log)) adj$offset %||% 0 else 0
+    rows <- curveRcore::hook_noise_rows(sg, "mfi", is_log_response = is_log, offset = off)
+    if (!nrow(rows)) return(NULL)
+    p0 <- curveRcore::preprocess_standards(
+      data = rows, antigen_settings = list(standard_curve_concentration = gb$sc),
+      response_variable = "mfi", independent_variable = "concentration",
+      is_log_response = is_log, is_log_independent = gb$study_params$is_log_independent,
+      hook_handling = "none", include_col = "included", response_adjustment = adj)
+    d <- p0$data[p0$data$included %in% TRUE,
+                 setdiff(names(p0$data), c("included", "assay_response_raw", "masked",
+                                           "multiplate_group_id")), drop = FALSE]
+    nz <- curveRfreq::estimate_group_noise(split(d, d$curve_id), "mfi",
+                                           c("logistic4", "gompertz4"),
+                                           is_log, gb$study_params$is_log_independent)
+    if (is.finite(nz$sigma_add) && is.finite(nz$cv))
+      list(noise_model = "add_prop", sigma_add = nz$sigma_add, cv = nz$cv) else NULL
+  }, error = function(e) {
+    message(sprintf("  %s: hook noise estimate failed (%s); replicate SD used",
+                    gb$tag, conditionMessage(e)))
+    NULL
+  })
 }
 
 # ── response adjustment of one fit group ─────────────────────────────────────
@@ -457,15 +543,28 @@ fit_one_group <- function(gb, method, is_bayes, seed, job_id, per_fit) {
       message(sprintf("  %s: %d response(s) <= 0; offset %.4g added to every well",
                       gb$tag, adj$n_nonpositive, adj$offset))
 
+    # Hook handling: resolved per group in build_bundle(); bundles without it
+    # (tests, older callers) map the legacy apply_prozone.
+    hk <- gb$hook %||% list(handling = if (isTRUE(gb$study_params$apply_prozone)) "correct" else "none",
+                            source = "study_params", mask_sd = 1, max_levels = 0L)
+    hook_noise <- if (identical(hk$handling, "mask")) group_hook_noise(sg, gb, adj) else NULL
+
     pp <- preprocess_standards(
       data = sg, blank_data = if (nrow(bg)) bg else NULL,
       antigen_settings = list(standard_curve_concentration = gb$sc),
       response_variable = "mfi", independent_variable = "concentration",
       is_log_response = gb$study_params$is_log_response,
       is_log_independent = gb$study_params$is_log_independent,
-      apply_prozone = gb$study_params$apply_prozone,
+      apply_prozone = identical(hk$handling, "correct"),
+      hook_handling = hk$handling, hook_noise = hook_noise,
+      hook_mask_sd = hk$mask_sd, hook_mask_max_levels = hk$max_levels,
+      hook_n_params = .max_n_params(gb$models), curve_col = "curve_id",
       blank_option = gb$bo, include_col = "included",
       response_adjustment = adj)
+    if (identical(hk$handling, "mask") && !is.null(pp$hook))
+      message(sprintf("  %s: hook masking: %d of %d curves hooked, %d levels masked, %d unresolved (noise: %s)",
+                      gb$tag, sum(pp$hook$hook_detected), nrow(pp$hook), sum(pp$hook$n_masked),
+                      sum(pp$hook$unresolved), if (is.null(hook_noise)) "replicate SD" else "model"))
     # The adjustment as used (with response_floor), for the engines' samples
     # and the controls. NULL on a curveRcore without it.
     adj <- pp$response_adjustment %||% adj
@@ -536,6 +635,24 @@ fit_one_group <- function(gb, method, is_bayes, seed, job_id, per_fit) {
     # (curveRcore >= 0.5.0). Needs LODs and LLOQ/ULOQ, so it runs after both
     # calls above.
     mp <- curveRcore::classify_censoring_multiplate(mp)
+
+    # Hook handling as applied, recorded in calib_run.params (.meta_json).
+    mp$meta$hook <- c(hk[c("handling", "source")],
+      list(hook_mask_sd = hk$mask_sd, hook_mask_max_levels = hk$max_levels))
+    if (identical(hk$handling, "mask")) {
+      hs <- pp$hook
+      mp$meta$hook <- c(mp$meta$hook, list(
+        rule_version = attr(hs, "rule_version") %||% NA_character_,
+        n_params = .max_n_params(gb$models),
+        min_levels_kept = attr(hs, "min_levels_kept") %||% NA_integer_,
+        noise = hook_noise,
+        curves = if (is.data.frame(hs) && nrow(hs)) data.frame(
+          curve_id = hs$curve_id, hook_detected = hs$hook_detected,
+          peak_rank = hs$peak_rank, max_drop_sd = round(hs$max_drop_sd, 3),
+          sd_source = hs$sd_source, n_affected = hs$n_affected,
+          n_masked = hs$n_masked, guard = hs$guard, unresolved = hs$unresolved,
+          stringsAsFactors = FALSE) else NULL))
+    }
 
     flat <- flatten_result(mp, job_id = job_id, method = method)
     pts <- flatten_calib_points(pp, job_id = job_id, method = method,
@@ -618,6 +735,7 @@ main <- function() {
   # Resolve ALL settings for the batch in ONE round-trip; index per group below.
   resolved <- fetch_resolved_settings(conn, batch)
   sget     <- make_settings_accessor(resolved)
+  stier    <- make_settings_tier(resolved)
   run_blank_option <- .valid_blank_option(P$blank_option)
 
   # Grouping comes straight from the view.
@@ -654,6 +772,7 @@ main <- function() {
     antigen <- as.character(sg$antigen[1]); feature <- as.character(sg$feature[1])
     n_grp   <- length(unique(sg$curve_id))
     rep_cid <- sg$curve_id[1]              # representative curve_id (settings are group-uniform)
+    hook    <- resolve_hook_settings(rep_cid, sget, stier, pick)
     list(
       gid = gid, sg = sg, bg = bg, smg = smg, cg = cg,
       antigen = antigen, feature = feature, n_grp = n_grp,
@@ -662,7 +781,8 @@ main <- function() {
       study_params = list(
         is_log_response    = .as_bool(sget(rep_cid, "is_log_response",    "true"), TRUE),
         is_log_independent = .as_bool(sget(rep_cid, "is_log_independent", "true"), TRUE),
-        apply_prozone      = .as_bool(sget(rep_cid, "apply_prozone",      "true"), TRUE)),
+        apply_prozone      = identical(hook$handling, "correct")),
+      hook = hook,
       models = {
         mv <- pick("models", sget(rep_cid, "model_form_list", NULL),
                    "logistic5,loglogistic5,logistic4,loglogistic4,gompertz4")

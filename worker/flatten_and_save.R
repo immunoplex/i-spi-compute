@@ -410,7 +410,9 @@ flatten_result <- function(mp, job_id, method = NULL) {
 #   response_model      <- pp$data[[response_var]]        (model-space response)
 #   assay_response_raw  <- pp$data$assay_response_raw     (pristine response)
 #   included            <- pp$data$included
-#   exclusion_reason    <- included ? 'none' : 'masked'   (prozone/lod reserved)
+#   exclusion_reason    <- included ? 'none' : 'prozone' when the hook rule
+#                          masked it (curveRcore >= 0.9.0), else 'masked'
+#                          ('lod' reserved)
 #
 # NOTE: calib_standards' PK is (curve_id, method, well, dilution). The synthetic
 # blank_option=="included" anchor row has well='blank_mean', dilution=NA and
@@ -420,7 +422,7 @@ flatten_calib_points <- function(pp, job_id, method, response_var = "mfi",
                                  is_log_independent = TRUE) {
   cidv <- function(x) suppressWarnings(as.numeric(as.character(x)))
 
-  # exclusion_reason stays in the controlled vocab (none|masked); the raw
+  # exclusion_reason stays in the controlled vocab (none|masked|prozone); the raw
   # `mask_reason` from the view is carried as its own column so it lands in the
   # DB IF a mask_reason column exists (.append drops unknown columns otherwise).
   std <- pp$data
@@ -450,7 +452,10 @@ flatten_calib_points <- function(pp, job_id, method, response_var = "mfi",
       response_model      = .col(std[[response_var]], n),
       assay_response_raw  = .col(std$assay_response_raw, n),
       included            = inc,
-      exclusion_reason    = ifelse(inc, "none", "masked"),
+      exclusion_reason    = ifelse(inc, "none",
+                              ifelse(.col(std$exclusion_reason, n, NA_character_,
+                                          as.character) %in% "prozone",
+                                     "prozone", "masked")),
       mask_reason         = .col(std$mask_reason, n, NA_character_, as.character),
       job_id              = job_id, stringsAsFactors = FALSE)
     # De-duplicate on the calib_standards PK. The *_for_fit views can deliver a
@@ -635,7 +640,11 @@ flatten_calib_points <- function(pp, job_id, method, response_var = "mfi",
       # terms, and the response adjustment (blank_value, offset, floor) the
       # standards, samples and controls were put on. The backfill reads the
       # adjustment back to transform controls as the fit did.
-      "noise_model","noise_params","response_offset","response_adjustment"))]
+      "noise_model","noise_params","response_offset","response_adjustment",
+      # i-spi-compute >= 1.4.0: hook (prozone) handling as applied -- mode and
+      # where it came from, threshold, cap, rule version, the noise used, and a
+      # per-curve summary (hooked, levels masked, guard, unresolved).
+      "hook"))]
   # digits = NA: full precision. toJSON's default (4 decimals) would round the
   # offset and floor the backfill re-applies to controls.
   tryCatch(jsonlite::toJSON(keep, auto_unbox = TRUE, null = "null", digits = NA),

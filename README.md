@@ -131,7 +131,8 @@ omit it to inherit the cascade default:
 
 **Settings come from a cascade, not the request.** Analysis settings
 (`model_form_list`, `pcov_threshold`, `standard_curve_concentration`,
-`is_log_response`, `is_log_independent`, `apply_prozone`, `blank_option`, the
+`is_log_response`, `is_log_independent`, `hook_handling` (with `hook_mask_sd`,
+`hook_mask_max_levels`; legacy `apply_prozone`), `blank_option`, the
 Bayesian sampling knobs, `include_measurement_error`, …) are resolved per job from
 the **settings cascade** (`madi_results.calib_settings` via
 `resolve_settings_batch`). A `params` value overrides the cascade for that one
