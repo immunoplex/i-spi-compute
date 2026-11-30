@@ -83,9 +83,9 @@ ENV CMDSTAN=/opt/cmdstan/current
 # cache-busts ONLY that layer (and the layers after it). force=TRUE additionally
 # guarantees the fitters are recompiled against the curveRcore just installed,
 # even when a DESCRIPTION Version string is unchanged.
-ARG CURVERCORE_REF=v0.9.0
+ARG CURVERCORE_REF=v0.10.0
 ARG CURVERFREQ_REF=v0.6.2
-ARG CURVERBAYES_REF=v0.6.1
+ARG CURVERBAYES_REF=v0.7.0
 ARG CURVERWEIGHTS_REF=v0.3.1
 
 # Record the package versions in the image (CI also sets these as labels).
@@ -147,6 +147,17 @@ RUN R -e "if (packageVersion('curveRcore') < '0.7.0') { cat('curveRcore < 0.7.0\
           miss <- fns[!fns %in% getNamespaceExports('curveRcore')]; \
           if (length(miss)) { cat('curveRcore missing:', paste(miss, collapse=', '), '\n'); quit(status=1) }; \
           cat('curveRcore 0.7.0 contract OK, calib schema', curveRcore::calib_schema_version(), '\n')"
+
+# curveRcore 0.10.0 + curveRbayes 0.7.0: LOO tie rule (simplest of the
+# virtually tied models). Fail the BUILD if either package is older.
+RUN R -e "if (packageVersion('curveRcore') < '0.10.0' || packageVersion('curveRbayes') < '0.7.0') \
+            { cat('need curveRcore >= 0.10.0 and curveRbayes >= 0.7.0\n'); quit(status=1) }; \
+          if (!'model_n_params' %in% getNamespaceExports('curveRcore') || \
+              !'tie_threshold' %in% names(formals(curveRcore::select_best_eligible)) || \
+              !'loo_tie_threshold' %in% names(formals(curveRbayes::fit_calibration_bayes))) \
+            { cat('LOO tie rule API missing\n'); quit(status=1) }; \
+          cat('LOO tie rule contract OK: curveRcore', as.character(packageVersion('curveRcore')), \
+              'curveRbayes', as.character(packageVersion('curveRbayes')), '\n')"
 
 # ── Precompile curveRbayes Stan models into the image ────────────────────────
 # Bakes compiled model executables into a layer so containers start instantly
