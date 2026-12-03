@@ -340,6 +340,30 @@ resolve_hook_settings <- function(cid, sget, stier, pick) {
   ml <- if (is.finite(ml) && ml >= 0) as.integer(round(ml)) else 0L
   list(handling = handling, source = src, mask_sd = sd, max_levels = ml)
 }
+# -- low-end (dilute-end) spike/dip handling (curveRcore >= 0.12.0) -----------
+#   none  no detection
+#   flag  detect and record (calib_run.params), change nothing  [default]
+#   mask  also exclude the flagged wells (exclusion_reason 'low_spike')
+# Cascade values, CLI > cascade; invalid values fall back to the measured defaults.
+.LOW_END_HANDLING <- c("none", "flag", "mask")
+resolve_low_end_settings <- function(cid, sget, pick) {
+  h <- tolower(trimws(pick("low_end_handling", sget(cid, "low_end_handling", NULL), "flag") %||% "flag"))
+  if (length(h) != 1L || is.na(h) || !(h %in% .LOW_END_HANDLING)) h <- "flag"
+  num <- function(nm, def, lo, hi) {
+    v <- .as_num(pick(nm, sget(cid, nm, NULL), as.character(def)), def)
+    if (is.finite(v) && v >= lo && v <= hi) v else def
+  }
+  sides <- tolower(trimws(pick("low_end_sides", sget(cid, "low_end_sides", NULL), "both") %||% "both"))
+  if (length(sides) != 1L || is.na(sides) || !(sides %in% c("both", "high", "low"))) sides <- "both"
+  args <- list(low_end_sd = num("low_end_sd", 4, 2, 10),
+               low_end_min_sd = num("low_end_min_sd", 0.03, 0, 1),
+               low_end_levels = as.integer(round(num("low_end_levels", 3, 3, 6))),
+               low_end_sides = sides,
+               low_end_max_per_curve = as.integer(round(num("low_end_max_per_curve", 2, 0, 10))),
+               low_end_min_plates = as.integer(round(num("low_end_min_plates", 6, 3, 50))))
+  list(handling = h, args = args)
+}
+
 # Parameters of the largest model fitted (the minimum-levels guard keeps n + 1).
 .max_n_params <- function(models)
   if (any(grepl("5$", models))) 5L else 4L
@@ -549,6 +573,7 @@ fit_one_group <- function(gb, method, is_bayes, seed, job_id, per_fit) {
                             source = "study_params", mask_sd = 1, max_levels = 0L)
     hook_noise <- if (identical(hk$handling, "mask")) group_hook_noise(sg, gb, adj) else NULL
 
+    le <- gb$low_end %||% list(handling = "none", args = list())
     pp <- preprocess_standards(
       data = sg, blank_data = if (nrow(bg)) bg else NULL,
       antigen_settings = list(standard_curve_concentration = gb$sc),
@@ -559,12 +584,18 @@ fit_one_group <- function(gb, method, is_bayes, seed, job_id, per_fit) {
       hook_handling = hk$handling, hook_noise = hook_noise,
       hook_mask_sd = hk$mask_sd, hook_mask_max_levels = hk$max_levels,
       hook_n_params = .max_n_params(gb$models), curve_col = "curve_id",
+      low_end_handling = le$handling, low_end_args = le$args,
       blank_option = gb$bo, include_col = "included",
       response_adjustment = adj)
     if (identical(hk$handling, "mask") && !is.null(pp$hook))
       message(sprintf("  %s: hook masking: %d of %d curves hooked, %d levels masked, %d unresolved (noise: %s)",
                       gb$tag, sum(pp$hook$hook_detected), nrow(pp$hook), sum(pp$hook$n_masked),
                       sum(pp$hook$unresolved), if (is.null(hook_noise)) "replicate SD" else "model"))
+    if (!identical(le$handling, "none") && !is.null(pp$low_end))
+      message(sprintf("  %s: low-end %s: %d wells flagged in %d curves, %d masked (%s)",
+                      gb$tag, le$handling, nrow(pp$low_end), length(unique(pp$low_end$curve_id)),
+                      sum(pp$low_end$masked %in% TRUE),
+                      paste(unique(pp$low_end_assessment$method[pp$low_end_assessment$assessed]), collapse = "+")))
     # The adjustment as used (with response_floor), for the engines' samples
     # and the controls. NULL on a curveRcore without it.
     adj <- pp$response_adjustment %||% adj
@@ -652,6 +683,26 @@ fit_one_group <- function(gb, method, is_bayes, seed, job_id, per_fit) {
           sd_source = hs$sd_source, n_affected = hs$n_affected,
           n_masked = hs$n_masked, guard = hs$guard, unresolved = hs$unresolved,
           stringsAsFactors = FALSE) else NULL))
+    }
+
+    # Low-end handling as applied (flags, masks, curves not assessed).
+    if (!identical(le$handling, "none")) {
+      lf <- pp$low_end; la <- pp$low_end_assessment
+      mp$meta$low_end <- c(list(handling = le$handling,
+                                rule_version = curveRcore::LOW_END_RULE_VERSION),
+        le$args,
+        list(n_curves = if (is.null(la)) NA_integer_ else nrow(la),
+             n_assessed = if (is.null(la)) NA_integer_ else sum(la$assessed),
+             n_flagged_wells = if (is.null(lf)) 0L else nrow(lf),
+             n_masked_wells = if (is.null(lf)) 0L else sum(lf$masked %in% TRUE),
+             flags = if (is.null(lf) || !nrow(lf)) NULL else data.frame(
+               curve_id = suppressWarnings(as.numeric(lf$curve_id)), dilution = lf$dilution, rank_dilute = lf$rank_dilute,
+               side = lf$side, z = round(lf$z, 2), deviation = round(lf$deviation, 4),
+               method = lf$method, masked = lf$masked, guard = lf$guard,
+               stringsAsFactors = FALSE),
+             not_assessed = if (is.null(la) || all(la$assessed)) NULL else data.frame(
+               curve_id = suppressWarnings(as.numeric(la$curve_id[!la$assessed])), reason = la$reason[!la$assessed],
+               stringsAsFactors = FALSE)))
     }
 
     flat <- flatten_result(mp, job_id = job_id, method = method)
@@ -773,6 +824,7 @@ main <- function() {
     n_grp   <- length(unique(sg$curve_id))
     rep_cid <- sg$curve_id[1]              # representative curve_id (settings are group-uniform)
     hook    <- resolve_hook_settings(rep_cid, sget, stier, pick)
+    low_end <- resolve_low_end_settings(rep_cid, sget, pick)
     list(
       gid = gid, sg = sg, bg = bg, smg = smg, cg = cg,
       antigen = antigen, feature = feature, n_grp = n_grp,
@@ -783,6 +835,7 @@ main <- function() {
         is_log_independent = .as_bool(sget(rep_cid, "is_log_independent", "true"), TRUE),
         apply_prozone      = identical(hook$handling, "correct")),
       hook = hook,
+      low_end = low_end,
       models = {
         mv <- pick("models", sget(rep_cid, "model_form_list", NULL),
                    "logistic5,loglogistic5,logistic4,loglogistic4,gompertz4")
