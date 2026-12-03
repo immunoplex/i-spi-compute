@@ -83,7 +83,7 @@ ENV CMDSTAN=/opt/cmdstan/current
 # cache-busts ONLY that layer (and the layers after it). force=TRUE additionally
 # guarantees the fitters are recompiled against the curveRcore just installed,
 # even when a DESCRIPTION Version string is unchanged.
-ARG CURVERCORE_REF=v0.10.0
+ARG CURVERCORE_REF=v0.12.0
 ARG CURVERFREQ_REF=v0.6.2
 ARG CURVERBAYES_REF=v0.7.0
 ARG CURVERWEIGHTS_REF=v0.3.1
@@ -147,6 +147,11 @@ RUN R -e "if (packageVersion('curveRcore') < '0.7.0') { cat('curveRcore < 0.7.0\
           miss <- fns[!fns %in% getNamespaceExports('curveRcore')]; \
           if (length(miss)) { cat('curveRcore missing:', paste(miss, collapse=', '), '\n'); quit(status=1) }; \
           cat('curveRcore 0.7.0 contract OK, calib schema', curveRcore::calib_schema_version(), '\n')"
+
+# curveRcore 0.12.0: low-end spike/dip rule inside preprocess_standards().
+RUN R -e "if (packageVersion('curveRcore') < '0.12.0' ||               !'low_end_handling' %in% names(formals(curveRcore::preprocess_standards)))             { cat('need curveRcore >= 0.12.0 (low-end rule)
+'); quit(status=1) };           cat('low-end contract OK: curveRcore', as.character(packageVersion('curveRcore')), '
+')"
 
 # curveRcore 0.10.0 + curveRbayes 0.7.0: LOO tie rule (simplest of the
 # virtually tied models). Fail the BUILD if either package is older.

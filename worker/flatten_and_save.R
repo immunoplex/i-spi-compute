@@ -411,7 +411,8 @@ flatten_result <- function(mp, job_id, method = NULL) {
 #   assay_response_raw  <- pp$data$assay_response_raw     (pristine response)
 #   included            <- pp$data$included
 #   exclusion_reason    <- included ? 'none' : 'prozone' when the hook rule
-#                          masked it (curveRcore >= 0.9.0), else 'masked'
+#                          masked it (curveRcore >= 0.9.0), 'low_spike' when the
+#                          low-end rule did (curveRcore >= 0.12.0), else 'masked'
 #                          ('lod' reserved)
 #
 # NOTE: calib_standards' PK is (curve_id, method, well, dilution). The synthetic
@@ -454,8 +455,9 @@ flatten_calib_points <- function(pp, job_id, method, response_var = "mfi",
       included            = inc,
       exclusion_reason    = ifelse(inc, "none",
                               ifelse(.col(std$exclusion_reason, n, NA_character_,
-                                          as.character) %in% "prozone",
-                                     "prozone", "masked")),
+                                          as.character) %in% c("prozone", "low_spike"),
+                                     .col(std$exclusion_reason, n, NA_character_,
+                                          as.character), "masked")),
       mask_reason         = .col(std$mask_reason, n, NA_character_, as.character),
       job_id              = job_id, stringsAsFactors = FALSE)
     # De-duplicate on the calib_standards PK. The *_for_fit views can deliver a
@@ -644,7 +646,10 @@ flatten_calib_points <- function(pp, job_id, method, response_var = "mfi",
       # i-spi-compute >= 1.4.0: hook (prozone) handling as applied -- mode and
       # where it came from, threshold, cap, rule version, the noise used, and a
       # per-curve summary (hooked, levels masked, guard, unresolved).
-      "hook"))]
+      "hook",
+      # i-spi-compute >= 1.6.0: low-end spike/dip handling as applied (mode,
+      # thresholds, rule version, flagged wells, curves not assessed).
+      "low_end"))]
   # digits = NA: full precision. toJSON's default (4 decimals) would round the
   # offset and floor the backfill re-applies to controls.
   tryCatch(jsonlite::toJSON(keep, auto_unbox = TRUE, null = "null", digits = NA),

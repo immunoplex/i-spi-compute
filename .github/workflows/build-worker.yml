@@ -93,7 +93,9 @@ env:
   # tied and the one with the fewest parameters is chosen; criterion
   # "LOO+eligibility+parsimony". Frequentist AIC selection unchanged. No
   # migration (calib_fit.criterion is free text).
-  CURVERCORE_REF: v0.10.0
+  # v0.12.0 (curveRcore): low-end spike/dip detection (setting low_end_handling,
+  # default "flag"); apply migration 015 when rolling an image with this pin.
+  CURVERCORE_REF: v0.12.0
   # v0.6.1: robust blank floor (contaminated blanks left out) and outlier-
   # resistant pooled noise terms (frequentist add_prop). v0.6.2: curveRcore 0.9.0.
   CURVERFREQ_REF: v0.6.2
