@@ -149,9 +149,10 @@ RUN R -e "if (packageVersion('curveRcore') < '0.7.0') { cat('curveRcore < 0.7.0\
           cat('curveRcore 0.7.0 contract OK, calib schema', curveRcore::calib_schema_version(), '\n')"
 
 # curveRcore 0.12.0: low-end spike/dip rule inside preprocess_standards().
-RUN R -e "if (packageVersion('curveRcore') < '0.12.0' ||               !'low_end_handling' %in% names(formals(curveRcore::preprocess_standards)))             { cat('need curveRcore >= 0.12.0 (low-end rule)
-'); quit(status=1) };           cat('low-end contract OK: curveRcore', as.character(packageVersion('curveRcore')), '
-')"
+RUN R -e "if (packageVersion('curveRcore') < '0.12.0' || \
+              !'low_end_handling' %in% names(formals(curveRcore::preprocess_standards))) \
+            { cat('need curveRcore >= 0.12.0 (low-end rule)\n'); quit(status=1) }; \
+          cat('low-end contract OK: curveRcore', as.character(packageVersion('curveRcore')), '\n')"
 
 # curveRcore 0.10.0 + curveRbayes 0.7.0: LOO tie rule (simplest of the
 # virtually tied models). Fail the BUILD if either package is older.
