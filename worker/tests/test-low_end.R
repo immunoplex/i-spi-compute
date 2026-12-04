@@ -135,3 +135,12 @@ test_that("clean data: nothing flagged", {
   flat <- run_group(bundle(sim_group(spike_plate = integer(0)), res(fake(list()))))
   expect_equal(meta_of(flat)$low_end$n_flagged_wells, 0L)
 })
+
+test_that("low_end goes into the per-group record (params.groups), not only the top level", {
+  flat <- run_group(bundle(sim_group(), res(fake(list()))))
+  pj <- .with_group_record(flat$run$params[1], c(1, 2, 3))
+  g <- jsonlite::fromJSON(pj, simplifyVector = FALSE)$groups[[1]]
+  expect_identical(g$low_end$handling, "flag")
+  expect_equal(g$low_end$n_flagged_wells, 1)
+  expect_equal(sort(unlist(g$curve_ids)), c(1, 2, 3))
+})
