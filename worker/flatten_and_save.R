@@ -784,7 +784,7 @@ save_calib <- function(conn, flat, schema = "madi_results", verbose = TRUE) {
 # Keys of calib_run.params that belong to one fit group (antigen x feature),
 # not to the whole job.
 .GROUP_PARAM_KEYS <- c("noise_model", "noise_params", "response_offset",
-                       "response_adjustment", "hook")
+                       "response_adjustment", "hook", "low_end")
 
 # Add params.groups = [ {curve_ids, noise_model, noise_params, response_offset,
 # response_adjustment, hook (without its per-curve rows)} ] for the group being
