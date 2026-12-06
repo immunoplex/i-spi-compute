@@ -95,7 +95,10 @@ env:
   # migration (calib_fit.criterion is free text).
   # v0.12.0 (curveRcore): low-end spike/dip detection (setting low_end_handling,
   # default "flag"); apply migration 015 when rolling an image with this pin.
-  CURVERCORE_REF: v0.12.0
+  # v0.12.1 (curveRcore): validate_point_estimates() accepts exclusion_reason
+  # 'low_spike' (0.12.0 rejected it, so groups with a low-end mask skipped their
+  # standard and control estimates). No migration.
+  CURVERCORE_REF: v0.12.1
   # v0.6.1: robust blank floor (contaminated blanks left out) and outlier-
   # resistant pooled noise terms (frequentist add_prop). v0.6.2: curveRcore 0.9.0.
   CURVERFREQ_REF: v0.6.2
