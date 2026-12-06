@@ -83,7 +83,7 @@ ENV CMDSTAN=/opt/cmdstan/current
 # cache-busts ONLY that layer (and the layers after it). force=TRUE additionally
 # guarantees the fitters are recompiled against the curveRcore just installed,
 # even when a DESCRIPTION Version string is unchanged.
-ARG CURVERCORE_REF=v0.12.0
+ARG CURVERCORE_REF=v0.12.1
 ARG CURVERFREQ_REF=v0.6.2
 ARG CURVERBAYES_REF=v0.8.0
 ARG CURVERWEIGHTS_REF=v0.3.1
@@ -153,6 +153,15 @@ RUN R -e "if (packageVersion('curveRcore') < '0.12.0' || \
               !'low_end_handling' %in% names(formals(curveRcore::preprocess_standards))) \
             { cat('need curveRcore >= 0.12.0 (low-end rule)\n'); quit(status=1) }; \
           cat('low-end contract OK: curveRcore', as.character(packageVersion('curveRcore')), '\n')"
+
+# curveRcore 0.12.1: validate_point_estimates() accepts exclusion_reason 'low_spike'.
+# Without it every group with a low-end mask skips its standard and control
+# estimates. Fail the BUILD if the installed curveRcore still rejects it.
+RUN R -e "x <- data.frame(curve_id = 1, method = 'bayesian', well = 'B1', dilution = 2, \
+              included = FALSE, exclusion_reason = 'low_spike', recovery_pct = 98.5); \
+          r <- tryCatch({ curveRcore::validate_point_estimates(x, 'standards'); TRUE }, error = function(e) FALSE); \
+          if (!isTRUE(r)) { cat('curveRcore rejects exclusion_reason low_spike: need >= 0.12.1\n'); quit(status=1) }; \
+          cat('low_spike contract OK: curveRcore', as.character(packageVersion('curveRcore')), '\n')"
 
 # curveRcore 0.10.0 + curveRbayes 0.7.0: LOO tie rule (simplest of the
 # virtually tied models). Fail the BUILD if either package is older.
