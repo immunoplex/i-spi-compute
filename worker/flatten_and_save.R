@@ -649,7 +649,10 @@ flatten_calib_points <- function(pp, job_id, method, response_var = "mfi",
       "hook",
       # i-spi-compute >= 1.6.0: low-end spike/dip handling as applied (mode,
       # thresholds, rule version, flagged wells, curves not assessed).
-      "low_end"))]
+      "low_end",
+      # i-spi-compute >= 1.7.0: hierarchical group-scale form as applied (rule,
+      # the form each fit group got, plates in the group, size limit).
+      "group_scale"))]
   # digits = NA: full precision. toJSON's default (4 decimals) would round the
   # offset and floor the backfill re-applies to controls.
   tryCatch(jsonlite::toJSON(keep, auto_unbox = TRUE, null = "null", digits = NA),
@@ -784,7 +787,7 @@ save_calib <- function(conn, flat, schema = "madi_results", verbose = TRUE) {
 # Keys of calib_run.params that belong to one fit group (antigen x feature),
 # not to the whole job.
 .GROUP_PARAM_KEYS <- c("noise_model", "noise_params", "response_offset",
-                       "response_adjustment", "hook", "low_end")
+                       "response_adjustment", "hook", "low_end", "group_scale")
 
 # Add params.groups = [ {curve_ids, noise_model, noise_params, response_offset,
 # response_adjustment, hook (without its per-curve rows)} ] for the group being

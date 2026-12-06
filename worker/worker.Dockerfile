@@ -85,7 +85,7 @@ ENV CMDSTAN=/opt/cmdstan/current
 # even when a DESCRIPTION Version string is unchanged.
 ARG CURVERCORE_REF=v0.12.0
 ARG CURVERFREQ_REF=v0.6.2
-ARG CURVERBAYES_REF=v0.7.0
+ARG CURVERBAYES_REF=v0.8.0
 ARG CURVERWEIGHTS_REF=v0.3.1
 
 # Record the package versions in the image (CI also sets these as labels).
@@ -165,15 +165,25 @@ RUN R -e "if (packageVersion('curveRcore') < '0.10.0' || packageVersion('curveRb
           cat('LOO tie rule contract OK: curveRcore', as.character(packageVersion('curveRcore')), \
               'curveRbayes', as.character(packageVersion('curveRbayes')), '\n')"
 
+# curveRbayes 0.8.0: plate-count rule for the hierarchical group scales (setting
+# group_scale_rule, default "none"; migration 016). Fail the BUILD if older.
+RUN R -e "if (packageVersion('curveRbayes') < '0.8.0' || \
+              !'group_scale_rule' %in% names(formals(curveRbayes::fit_calibration_bayes))) \
+            { cat('need curveRbayes >= 0.8.0 (group-scale rule)\n'); quit(status=1) }; \
+          cat('group-scale contract OK: curveRbayes', as.character(packageVersion('curveRbayes')), '\n')"
+
 # ── Precompile curveRbayes Stan models into the image ────────────────────────
 # Bakes compiled model executables into a layer so containers start instantly
 # ("Model executable is up to date!") instead of compiling on the first job.
 # Uses curveRbayes' own exported compile_stan_model() (README-documented), which
 # knows the inst/stan/ -> stan/ file mapping and the reduce_sum/NCP compile flags.
-# Compiles all five shipped families; try()-guarded so a build isn't blocked by
-# one model. CMDSTAN is already set above.
+# Compiles all five shipped families, each in its production form and in the
+# collapsed and medium group-scale forms (curveRbayes >= 0.8.0), so the
+# group_scale_rule setting needs no first-job compile; try()-guarded so a build
+# isn't blocked by one model. CMDSTAN is already set above.
 RUN R -e "for (m in c('logistic4','logistic5','loglogistic4','loglogistic5','gompertz4')) \
-            try(curveRbayes::compile_stan_model(m))" || true
+            for (v in c('production','collapsed','medium')) \
+              try(curveRbayes::compile_stan_model(m, v))" || true
 
 # ── Copy worker scripts ─────────────────────────────────────────────────────
 # worker_curveR.R sources flatten_and_save.R and verify_saved.R as SIBLINGS at

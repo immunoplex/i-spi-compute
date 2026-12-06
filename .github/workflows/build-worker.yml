@@ -99,7 +99,10 @@ env:
   # v0.6.1: robust blank floor (contaminated blanks left out) and outlier-
   # resistant pooled noise terms (frequentist add_prop). v0.6.2: curveRcore 0.9.0.
   CURVERFREQ_REF: v0.6.2
-  CURVERBAYES_REF: v0.7.0
+  # v0.8.0: plate-count rule for the hierarchical group scales (setting
+  # group_scale_rule, default "none"); apply migration 016 when rolling an image
+  # with this pin.
+  CURVERBAYES_REF: v0.8.0
   CURVERWEIGHTS_REF: v0.3.1
   # CmdStan used to compile the Stan models. Pinned for reproducible builds; see
   # the CmdStan section of worker/worker.Dockerfile.

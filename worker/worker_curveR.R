@@ -305,6 +305,27 @@ make_pick <- function(P) {
   if (length(x) != 1L || is.na(x) || !(x %in% .NOISE_MODELS)) "constant" else x
 }
 
+# ── hierarchical group-scale rule (curveRbayes >= 0.8.0) ─────────────────────
+#   none        production hierarchy for every fit group  [default]
+#   plate_count 1 plate: collapsed model (no plate-level scales); 2 to
+#               group_scale_max_plates plates: scales of a, d, b, c shrunk to
+#               0.3 x; larger groups: production. Bayesian engine only.
+# Unrecognised values collapse to "none", so a typo cannot change a fit.
+.GROUP_SCALE_RULES <- c("none", "plate_count")
+.valid_group_scale_rule <- function(x) {
+  x <- tolower(trimws(x %||% ""))
+  if (length(x) != 1L || is.na(x) || !(x %in% .GROUP_SCALE_RULES)) "none" else x
+}
+.valid_group_scale_max_plates <- function(x) {
+  v <- suppressWarnings(as.integer(round(as.numeric(x))))
+  if (length(v) != 1L || is.na(v) || v < 2L || v > 50L) 5L else v
+}
+# The installed curveRbayes must know the rule before it is asked for it: a rule
+# silently ignored by an older package would give production fits under a
+# 'plate_count' label.
+.curverbayes_has_group_scale <- function()
+  "group_scale_rule" %in% names(formals(curveRbayes::fit_calibration_bayes))
+
 # ── hook (prozone) handling (curveRcore >= 0.9.0) ────────────────────────────
 #   none     no correction, no masking
 #   correct  legacy reflection (curveRcore::correct_prozone) = apply_prozone TRUE
@@ -608,7 +629,15 @@ fit_one_group <- function(gb, method, is_bayes, seed, job_id, per_fit) {
     smp_in <- if (nrow(smg)) .fit_cols(smg) else NULL
 
     if (is_bayes) {
-      mp <- curveRbayes::fit_calibration_bayes(
+      gsc <- gb$group_scale %||% list(rule = "none", max_plates = 5L)
+      gs_args <- list()
+      if (!identical(gsc$rule, "none")) {
+        if (!.curverbayes_has_group_scale())
+          stop("group_scale_rule = '", gsc$rule, "' needs curveRbayes >= 0.8.0 (installed: ",
+               as.character(utils::packageVersion("curveRbayes")), ")")
+        gs_args <- list(group_scale_rule = gsc$rule, group_scale_max_plates = gsc$max_plates)
+      }
+      mp <- do.call(curveRbayes::fit_calibration_bayes, c(list(
         standards = std_fit, samples = smp_in, blanks = blk_fit,
         response_var = "mfi", model_names = gb$models,
         is_log_response = gb$study_params$is_log_response,
@@ -621,7 +650,12 @@ fit_one_group <- function(gb, method, is_bayes, seed, job_id, per_fit) {
         bayes_single_plate = gb$bayes_single_plate,
         decision_cutoff = gb$decision_cutoff,
         noise_model = gb$noise_model, response_adjustment = adj,
-        run_loo = TRUE, verbose = FALSE)
+        run_loo = TRUE, verbose = FALSE), gs_args))
+      mp$meta$group_scale <- list(rule = gsc$rule, max_plates = gsc$max_plates,
+        n_plates = gb$n_grp, variant = mp$meta$group_scale_variant %||% "production")
+      if (!identical(gsc$rule, "none"))
+        message(sprintf("[%s] group-scale rule %s: %d plate(s) -> %s form", gb$tag, gsc$rule,
+                        gb$n_grp, mp$meta$group_scale$variant))
     } else {
       # Floor for the pooled sigma_add (add_prop only): half the robust
       # within-plate spread of the group's RAW included blanks (curveRfreq >=
@@ -825,6 +859,9 @@ main <- function() {
     rep_cid <- sg$curve_id[1]              # representative curve_id (settings are group-uniform)
     hook    <- resolve_hook_settings(rep_cid, sget, stier, pick)
     low_end <- resolve_low_end_settings(rep_cid, sget, pick)
+    group_scale <- list(
+      rule       = .valid_group_scale_rule(pick("group_scale_rule", sget(rep_cid, "group_scale_rule", NULL), "none")),
+      max_plates = .valid_group_scale_max_plates(pick("group_scale_max_plates", sget(rep_cid, "group_scale_max_plates", NULL), "5")))
     list(
       gid = gid, sg = sg, bg = bg, smg = smg, cg = cg,
       antigen = antigen, feature = feature, n_grp = n_grp,
@@ -836,6 +873,7 @@ main <- function() {
         apply_prozone      = identical(hook$handling, "correct")),
       hook = hook,
       low_end = low_end,
+      group_scale = group_scale,
       models = {
         mv <- pick("models", sget(rep_cid, "model_form_list", NULL),
                    "logistic5,loglogistic5,logistic4,loglogistic4,gompertz4")
