@@ -223,12 +223,20 @@ class JobSubmission(BaseModel):
                 raise ValueError(
                     "params.noise_model must be one of: " + ", ".join(NOISE_MODELS)
                     + " (got %r)" % (self.params["noise_model"],))
+        # Hierarchical group-scale rule (curveRbayes >= 0.8.0): refuse unknown values
+        # (the worker would fall back to 'none').
+        if not self.script_type.startswith("weights_") and "group_scale_rule" in self.params:
+            if str(self.params["group_scale_rule"]).strip().lower() not in GROUP_SCALE_RULES:
+                raise ValueError(
+                    "params.group_scale_rule must be one of: " + ", ".join(GROUP_SCALE_RULES)
+                    + " (got %r)" % (self.params["group_scale_rule"],))
         # Merge the CV% shorthand into params unless the caller set it explicitly.
         if "cdan_cv" not in self.params:
             self.params["cdan_cv"] = self.cdan_cv_threshold
 
 
 NOISE_MODELS = ("constant", "add_prop")
+GROUP_SCALE_RULES = ("none", "plate_count")
 WEIGHTS_MODELS = ("multiplicative", "additive")
 WEIGHTS_ADDITIVE_SWITCHES = ("use_censoring", "patient_effect", "fix_kappa")
 WEIGHTS_ITER_RANGE = (1000, 20000)
