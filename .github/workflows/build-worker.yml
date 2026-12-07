@@ -98,14 +98,20 @@ env:
   # v0.12.1 (curveRcore): validate_point_estimates() accepts exclusion_reason
   # 'low_spike' (0.12.0 rejected it, so groups with a low-end mask skipped their
   # standard and control estimates). No migration.
-  CURVERCORE_REF: v0.12.1
+  # v0.13.0 (curveRcore): prior-based posterior summaries for samples. v0.14.0:
+  # default prior for groups with no stored record and too few samples. Schema
+  # 0.8.0 (migration 017); setting posterior_estimates, default "none".
+  CURVERCORE_REF: v0.14.0
   # v0.6.1: robust blank floor (contaminated blanks left out) and outlier-
   # resistant pooled noise terms (frequentist add_prop). v0.6.2: curveRcore 0.9.0.
   CURVERFREQ_REF: v0.6.2
   # v0.8.0: plate-count rule for the hierarchical group scales (setting
   # group_scale_rule, default "none"); apply migration 016 when rolling an image
   # with this pin.
-  CURVERBAYES_REF: v0.8.0
+  # v0.9.0: opt-in prior-based posterior columns (posterior = TRUE); v0.9.1:
+  # requires curveRcore 0.14.0 (default prior for small groups). Apply migration
+  # 017 when rolling an image with this pin.
+  CURVERBAYES_REF: v0.9.1
   CURVERWEIGHTS_REF: v0.3.1
   # CmdStan used to compile the Stan models. Pinned for reproducible builds; see
   # the CmdStan section of worker/worker.Dockerfile.
