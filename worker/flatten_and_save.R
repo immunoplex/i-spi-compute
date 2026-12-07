@@ -250,6 +250,21 @@ flatten_result <- function(mp, job_id, method = NULL) {
         p_below_cutoff = .col(sm$p_below_cutoff, n),
         frac_draws_below_a = .col(sm$frac_draws_below_a, n),
         frac_draws_above_d = .col(sm$frac_draws_above_d, n),
+        # Prior-based posterior summaries (curveRcore >= 0.14.0, curveRbayes >= 0.9.1;
+        # migration 017). NA when posterior_estimates is none or the engine is
+        # frequentist; .append() drops the columns on an un-migrated DB.
+        post_mean            = .col(sm$post_mean, n),
+        post_mean_below_lloq = .col(sm$post_mean_below_lloq, n),
+        post_q_lo            = .col(sm$post_q_lo, n),
+        post_q_med           = .col(sm$post_q_med, n),
+        post_q_hi            = .col(sm$post_q_hi, n),
+        post_p_below_lloq    = .col(sm$post_p_below_lloq, n),
+        post_status          = .col(sm$post_status, n, NA_character_),
+        prior_source         = .col(sm$prior_source, n, NA_character_),
+        prior_location       = .col(sm$prior_location, n),
+        prior_sd             = .col(sm$prior_sd, n),
+        prior_zero_prob      = .col(sm$prior_zero_prob, n),
+        noise_factor         = .col(sm$noise_factor, n),
         job_id = job_id, stringsAsFactors = FALSE)
       dup <- duplicated(srow[, c("sampleid","patientid","timeperiod","dilution")])
       if (any(dup))
@@ -652,7 +667,10 @@ flatten_calib_points <- function(pp, job_id, method, response_var = "mfi",
       "low_end",
       # i-spi-compute >= 1.7.0: hierarchical group-scale form as applied (rule,
       # the form each fit group got, plates in the group, size limit).
-      "group_scale"))]
+      "group_scale",
+      # i-spi-compute >= 1.8.0: prior-based posterior estimates as applied (mode,
+      # zero probability, minimum samples, rule version, prior used).
+      "posterior_run"))]
   # digits = NA: full precision. toJSON's default (4 decimals) would round the
   # offset and floor the backfill re-applies to controls.
   tryCatch(jsonlite::toJSON(keep, auto_unbox = TRUE, null = "null", digits = NA),
@@ -787,7 +805,7 @@ save_calib <- function(conn, flat, schema = "madi_results", verbose = TRUE) {
 # Keys of calib_run.params that belong to one fit group (antigen x feature),
 # not to the whole job.
 .GROUP_PARAM_KEYS <- c("noise_model", "noise_params", "response_offset",
-                       "response_adjustment", "hook", "low_end", "group_scale")
+                       "response_adjustment", "hook", "low_end", "group_scale", "posterior_run")
 
 # Add params.groups = [ {curve_ids, noise_model, noise_params, response_offset,
 # response_adjustment, hook (without its per-curve rows)} ] for the group being

@@ -326,6 +326,29 @@ make_pick <- function(P) {
 .curverbayes_has_group_scale <- function()
   "group_scale_rule" %in% names(formals(curveRbayes::fit_calibration_bayes))
 
+# ── prior-based posterior estimates (curveRbayes >= 0.9.1, curveRcore >= 0.14.0) ─
+#   none  existing columns only  [default]
+#   on    the Bayesian engine also fills the twelve post_*/prior_* columns of
+#         calib_samples (curveRbayes::fit_calibration_bayes(posterior = TRUE)).
+# Unrecognised values collapse to "none", so a typo cannot change an output.
+.POSTERIOR_MODES <- c("none", "on")
+.valid_posterior_estimates <- function(x) {
+  x <- tolower(trimws(x %||% ""))
+  if (length(x) != 1L || is.na(x) || !(x %in% .POSTERIOR_MODES)) "none" else x
+}
+.valid_posterior_zero_prob <- function(x) {
+  v <- suppressWarnings(as.numeric(x))
+  if (length(v) != 1L || is.na(v) || v < 0 || v > 0.5) 0.05 else v
+}
+.valid_posterior_min_samples <- function(x) {
+  v <- suppressWarnings(as.integer(round(as.numeric(x))))
+  if (length(v) != 1L || is.na(v) || v < 5L || v > 500L) 20L else v
+}
+# An older curveRbayes would ignore the request and write no columns under an
+# 'on' label, so the package must know the argument before it is asked.
+.curverbayes_has_posterior <- function()
+  "posterior" %in% names(formals(curveRbayes::fit_calibration_bayes))
+
 # ── hook (prozone) handling (curveRcore >= 0.9.0) ────────────────────────────
 #   none     no correction, no masking
 #   correct  legacy reflection (curveRcore::correct_prozone) = apply_prozone TRUE
@@ -637,6 +660,14 @@ fit_one_group <- function(gb, method, is_bayes, seed, job_id, per_fit) {
                as.character(utils::packageVersion("curveRbayes")), ")")
         gs_args <- list(group_scale_rule = gsc$rule, group_scale_max_plates = gsc$max_plates)
       }
+      pst <- gb$posterior %||% list(mode = "none", zero_prob = 0.05, min_samples = 20L)
+      if (identical(pst$mode, "on")) {
+        if (!.curverbayes_has_posterior())
+          stop("posterior_estimates = 'on' needs curveRbayes >= 0.9.1 (installed: ",
+               as.character(utils::packageVersion("curveRbayes")), ")")
+        gs_args <- c(gs_args, list(posterior = TRUE, posterior_zero_prob = pst$zero_prob,
+                                   posterior_min_samples = pst$min_samples))
+      }
       mp <- do.call(curveRbayes::fit_calibration_bayes, c(list(
         standards = std_fit, samples = smp_in, blanks = blk_fit,
         response_var = "mfi", model_names = gb$models,
@@ -656,6 +687,14 @@ fit_one_group <- function(gb, method, is_bayes, seed, job_id, per_fit) {
       if (!identical(gsc$rule, "none"))
         message(sprintf("[%s] group-scale rule %s: %d plate(s) -> %s form", gb$tag, gsc$rule,
                         gb$n_grp, mp$meta$group_scale$variant))
+      if (identical(pst$mode, "on")) {
+        mp$meta$posterior_run <- list(mode = "on", zero_prob = pst$zero_prob, min_samples = pst$min_samples,
+          rule = mp$meta$posterior_rule %||% NA_character_, prior = mp$meta$posterior_prior)
+        pr <- mp$meta$posterior_prior
+        message(sprintf("[%s] posterior estimates on: prior %s", gb$tag,
+          if (is.null(pr)) "none (no samples)" else
+            sprintf("location %.2f sd %.2f", pr$location, pr$sd)))
+      }
     } else {
       # Floor for the pooled sigma_add (add_prop only): half the robust
       # within-plate spread of the group's RAW included blanks (curveRfreq >=
@@ -862,6 +901,10 @@ main <- function() {
     group_scale <- list(
       rule       = .valid_group_scale_rule(pick("group_scale_rule", sget(rep_cid, "group_scale_rule", NULL), "none")),
       max_plates = .valid_group_scale_max_plates(pick("group_scale_max_plates", sget(rep_cid, "group_scale_max_plates", NULL), "5")))
+    posterior <- list(
+      mode        = .valid_posterior_estimates(pick("posterior_estimates", sget(rep_cid, "posterior_estimates", NULL), "none")),
+      zero_prob   = .valid_posterior_zero_prob(pick("posterior_zero_prob", sget(rep_cid, "posterior_zero_prob", NULL), "0.05")),
+      min_samples = .valid_posterior_min_samples(pick("posterior_min_samples", sget(rep_cid, "posterior_min_samples", NULL), "20")))
     list(
       gid = gid, sg = sg, bg = bg, smg = smg, cg = cg,
       antigen = antigen, feature = feature, n_grp = n_grp,
@@ -874,6 +917,7 @@ main <- function() {
       hook = hook,
       low_end = low_end,
       group_scale = group_scale,
+      posterior = posterior,
       models = {
         mv <- pick("models", sget(rep_cid, "model_form_list", NULL),
                    "logistic5,loglogistic5,logistic4,loglogistic4,gompertz4")
