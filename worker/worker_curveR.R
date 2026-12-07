@@ -326,7 +326,7 @@ make_pick <- function(P) {
 .curverbayes_has_group_scale <- function()
   "group_scale_rule" %in% names(formals(curveRbayes::fit_calibration_bayes))
 
-# ── prior-based posterior estimates (curveRbayes >= 0.9.1, curveRcore >= 0.14.0) ─
+# ── prior-based posterior estimates (curveRbayes >= 0.9.2, curveRcore >= 0.14.1) ─
 #   none  existing columns only  [default]
 #   on    the Bayesian engine also fills the twelve post_*/prior_* columns of
 #         calib_samples (curveRbayes::fit_calibration_bayes(posterior = TRUE)).
@@ -347,7 +347,8 @@ make_pick <- function(P) {
 # An older curveRbayes would ignore the request and write no columns under an
 # 'on' label, so the package must know the argument before it is asked.
 .curverbayes_has_posterior <- function()
-  "posterior" %in% names(formals(curveRbayes::fit_calibration_bayes))
+  "posterior" %in% names(formals(curveRbayes::fit_calibration_bayes)) &&
+    utils::packageVersion("curveRbayes") >= "0.9.2"   # 0.9.2: bounded prior (needs curveRcore 0.14.1), explicit no_lloq
 
 # ── hook (prozone) handling (curveRcore >= 0.9.0) ────────────────────────────
 #   none     no correction, no masking
@@ -663,7 +664,7 @@ fit_one_group <- function(gb, method, is_bayes, seed, job_id, per_fit) {
       pst <- gb$posterior %||% list(mode = "none", zero_prob = 0.05, min_samples = 20L)
       if (identical(pst$mode, "on")) {
         if (!.curverbayes_has_posterior())
-          stop("posterior_estimates = 'on' needs curveRbayes >= 0.9.1 (installed: ",
+          stop("posterior_estimates = 'on' needs curveRbayes >= 0.9.2 (installed: ",
                as.character(utils::packageVersion("curveRbayes")), ")")
         gs_args <- c(gs_args, list(posterior = TRUE, posterior_zero_prob = pst$zero_prob,
                                    posterior_min_samples = pst$min_samples))
