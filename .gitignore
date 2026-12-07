@@ -8,7 +8,7 @@ venv/
 # R
 .Rhistory
 .RData
-.Rproj.user/
+**/.Rproj.user/
 *.RData
 worker/scratch/
 
@@ -30,3 +30,7 @@ plots/
 dev/
 secret.yml
 *.pem
+
+# local release/tag helper scripts
+release*.sh
+tag*.sh
