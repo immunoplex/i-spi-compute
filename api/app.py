@@ -230,6 +230,12 @@ class JobSubmission(BaseModel):
                 raise ValueError(
                     "params.group_scale_rule must be one of: " + ", ".join(GROUP_SCALE_RULES)
                     + " (got %r)" % (self.params["group_scale_rule"],))
+        # Prior-based posterior estimates (curveRbayes >= 0.9.1): refuse unknown values.
+        if not self.script_type.startswith("weights_") and "posterior_estimates" in self.params:
+            if str(self.params["posterior_estimates"]).strip().lower() not in POSTERIOR_MODES:
+                raise ValueError(
+                    "params.posterior_estimates must be one of: " + ", ".join(POSTERIOR_MODES)
+                    + " (got %r)" % (self.params["posterior_estimates"],))
         # Merge the CV% shorthand into params unless the caller set it explicitly.
         if "cdan_cv" not in self.params:
             self.params["cdan_cv"] = self.cdan_cv_threshold
@@ -237,6 +243,7 @@ class JobSubmission(BaseModel):
 
 NOISE_MODELS = ("constant", "add_prop")
 GROUP_SCALE_RULES = ("none", "plate_count")
+POSTERIOR_MODES = ("none", "on")
 WEIGHTS_MODELS = ("multiplicative", "additive")
 WEIGHTS_ADDITIVE_SWITCHES = ("use_censoring", "patient_effect", "fix_kappa")
 WEIGHTS_ITER_RANGE = (1000, 20000)
