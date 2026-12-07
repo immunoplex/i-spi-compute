@@ -76,5 +76,5 @@ test_that("end to end: posterior on writes the twelve columns and records the pr
   expect_true(all(on$samples$prior_source == "default"))       # 8 samples: fewer than 20, no stored prior
   expect_true(any(on$samples$post_status == "ok")); expect_true(all(on$samples$prior_sd == 2))
   m <- jsonlite::fromJSON(on$run$params[1], simplifyVector = FALSE); g <- (m$groups[[1]] %||% m)$posterior_run %||% m$posterior_run
-  expect_identical(g$mode, "on"); expect_identical(g$rule, "post-1.1")
+  expect_identical(g$mode, "on"); expect_identical(g$rule, curveRcore::POSTERIOR_RULE_VERSION)
 })

@@ -101,7 +101,8 @@ env:
   # v0.13.0 (curveRcore): prior-based posterior summaries for samples. v0.14.0:
   # default prior for groups with no stored record and too few samples. Schema
   # 0.8.0 (migration 017); setting posterior_estimates, default "none".
-  CURVERCORE_REF: v0.14.0
+  # v0.14.1: the fitted prior is bounded (SD 0.1 to 3, location inside the grid); rule post-1.2.
+  CURVERCORE_REF: v0.14.1
   # v0.6.1: robust blank floor (contaminated blanks left out) and outlier-
   # resistant pooled noise terms (frequentist add_prop). v0.6.2: curveRcore 0.9.0.
   CURVERFREQ_REF: v0.6.2
@@ -111,7 +112,8 @@ env:
   # v0.9.0: opt-in prior-based posterior columns (posterior = TRUE); v0.9.1:
   # requires curveRcore 0.14.0 (default prior for small groups). Apply migration
   # 017 when rolling an image with this pin.
-  CURVERBAYES_REF: v0.9.1
+  # v0.9.2: explicit post_status = no_lloq for fit groups without an LLOQ; requires curveRcore 0.14.1.
+  CURVERBAYES_REF: v0.9.2
   CURVERWEIGHTS_REF: v0.3.1
   # CmdStan used to compile the Stan models. Pinned for reproducible builds; see
   # the CmdStan section of worker/worker.Dockerfile.
