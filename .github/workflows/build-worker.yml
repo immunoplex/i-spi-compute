@@ -102,7 +102,8 @@ env:
   # default prior for groups with no stored record and too few samples. Schema
   # 0.8.0 (migration 017); setting posterior_estimates, default "none".
   # v0.14.1: the fitted prior is bounded (SD 0.1 to 3, location inside the grid); rule post-1.2.
-  CURVERCORE_REF: v0.14.1
+  # v0.14.2: the group noise-factor cap is 7 (was 4); post_p_below_lloq clamped to [0, 1]; rule post-1.3.
+  CURVERCORE_REF: v0.14.2
   # v0.6.1: robust blank floor (contaminated blanks left out) and outlier-
   # resistant pooled noise terms (frequentist add_prop). v0.6.2: curveRcore 0.9.0.
   CURVERFREQ_REF: v0.6.2
