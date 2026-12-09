@@ -83,7 +83,7 @@ ENV CMDSTAN=/opt/cmdstan/current
 # cache-busts ONLY that layer (and the layers after it). force=TRUE additionally
 # guarantees the fitters are recompiled against the curveRcore just installed,
 # even when a DESCRIPTION Version string is unchanged.
-ARG CURVERCORE_REF=v0.14.2
+ARG CURVERCORE_REF=v0.15.1
 ARG CURVERFREQ_REF=v0.6.2
 ARG CURVERBAYES_REF=v0.9.2
 ARG CURVERWEIGHTS_REF=v0.3.1
