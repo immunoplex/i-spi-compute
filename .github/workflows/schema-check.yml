@@ -77,6 +77,8 @@ jobs:
           use-public-rspm: true
 
       - name: Install curveRcore at the pin, DBI and RPostgres
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}   # the bundled token of remotes is rejected by the GitHub API
         run: |
           install.packages(c("remotes", "DBI", "RPostgres"))
           remotes::install_github("immunoplex/curveRcore@${{ steps.pin.outputs.ref }}", upgrade = "never")
