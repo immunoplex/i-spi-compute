@@ -90,7 +90,7 @@ Shiny front end this tier serves) and PostgreSQL are external.
 - `entrypoint.sh` — verifies the curveR stack (`curveRcore`/`curveRfreq`/`curveRbayes`) and CmdStan are importable, prints versions, then `exec`s the supervisor. Supports an optional `/curveRbayes` dev mount for reinstall-on-startup.
 - `requirements.txt` — `redis`.
 - `Dockerfile` — `rocker/tidyverse` + curveR + CmdStan (see §7).
-- `calib_schema_v1.sql` — one-time DB migration (see §8). Not baked into the image.
+- The database schema is **not** in this repository: it is the snapshot released with curveRcore (`core_schema.sql`, `calib_schema.sql`; see §8). Not baked into the image.
 
 **External R packages** (installed at worker image build time from GitHub):
 `immunoplex/curveR` (meta-package pulling `curveRcore`, `curveRfreq`,
@@ -196,13 +196,13 @@ fixtures):**
 | --- | --- | --- | --- |
 | `is_log_response` | `true` | `preprocess_standards(is_log_response=)` + fitters | log-transform the response/MFI axis. Was a hardcoded `TRUE`; now resolved (a study may override it) |
 | `is_log_independent` | `true` | `preprocess_standards(is_log_independent=)` + fitters | log-transform the concentration axis. Was hardcoded `TRUE` |
-| `hook_handling` | `mask` (migration 014) | `preprocess_standards(hook_handling=)` | hook (prozone) handling, curveRcore >= 0.9.0: `none`, `correct` (legacy reflection) or `mask` (detect the hook per curve, mask the affected top levels, `exclusion_reason = 'prozone'`). Migration 014 pins every study with stored fits to its own `apply_prozone` (`correct`/`none`). A person-set `apply_prozone` at a more specific tier than `hook_handling` wins (mapped). CLI `--hook_handling` overrides for one job. Recorded in `calib_run.params.hook` |
+| `hook_handling` | `mask` (introduced by history/014) | `preprocess_standards(hook_handling=)` | hook (prozone) handling, curveRcore >= 0.9.0: `none`, `correct` (legacy reflection) or `mask` (detect the hook per curve, mask the affected top levels, `exclusion_reason = 'prozone'`). Migration 014 pins every study with stored fits to its own `apply_prozone` (`correct`/`none`). A person-set `apply_prozone` at a more specific tier than `hook_handling` wins (mapped). CLI `--hook_handling` overrides for one job. Recorded in `calib_run.params.hook` |
 | `hook_mask_sd` | `1` | `preprocess_standards(hook_mask_sd=)` | detection threshold in noise SDs (0.5-5; out of range -> 1). The noise is the group's add_prop model fitted to the standards at or below each peak (`group_hook_noise()`) |
 | `hook_mask_max_levels` | `0` | `preprocess_standards(hook_mask_max_levels=)` | most levels masked per curve; `0` = no cap |
-| `low_end_handling` | `flag` (migration 015) | `preprocess_standards(low_end_handling=)` | low-end (dilute-end) calibrator spike/dip rule, curveRcore >= 0.12.0: `none`, `flag` (record only) or `mask` (leave the flagged wells out, `exclusion_reason = 'low_spike'`). Companion settings `low_end_sd` (4), `low_end_min_sd` (0.03), `low_end_levels` (3), `low_end_sides` (both), `low_end_max_per_curve` (2), `low_end_min_plates` (6). Recorded in `calib_run.params.low_end` (flagged wells, curves not assessed) |
-| `group_scale_rule` | `none` (migration 016) | `fit_calibration_bayes(group_scale_rule=)` | Bayesian hierarchy for small fit groups, curveRbayes >= 0.8.0: `none` (production model) or `plate_count` (1 plate: no plate-level scales; 2 to `group_scale_max_plates` plates: scales of a, d, b, c shrunk to 0.3 x; larger groups: production). Companion `group_scale_max_plates` (5). The form each group used is recorded in `calib_run.params.groups[].group_scale`. Asking for `plate_count` with an older curveRbayes stops the group |
-| `posterior_estimates` | `none` (migration 017) | `fit_calibration_bayes(posterior=)` | Prior-based interval and probability for every sample, curveRbayes >= 0.9.1 and curveRcore >= 0.14.0, Bayesian engine only: `none` (existing columns only) or `on` (fills the twelve `post_*`, `prior_*` and `noise_factor` columns of `calib_samples`; the existing columns do not change). Companions `posterior_zero_prob` (0.05, fixed) and `posterior_min_samples` (20: a group with fewer samples uses a stored prior if one exists, otherwise the wide default prior, `prior_source = default`). What was applied, with the prior used, is recorded in `calib_run.params.groups[].posterior_run`. Asking for `on` with an older curveRbayes stops the group |
-| `apply_prozone` | `true` | mapped to `hook_handling` | legacy: used when `hook_handling` is unresolved (DB before migration 014) or set by a person at a more specific tier. Was hardcoded `TRUE` |
+| `low_end_handling` | `flag` (introduced by history/015) | `preprocess_standards(low_end_handling=)` | low-end (dilute-end) calibrator spike/dip rule, curveRcore >= 0.12.0: `none`, `flag` (record only) or `mask` (leave the flagged wells out, `exclusion_reason = 'low_spike'`). Companion settings `low_end_sd` (4), `low_end_min_sd` (0.03), `low_end_levels` (3), `low_end_sides` (both), `low_end_max_per_curve` (2), `low_end_min_plates` (6). Recorded in `calib_run.params.low_end` (flagged wells, curves not assessed) |
+| `group_scale_rule` | `none` (introduced by history/016) | `fit_calibration_bayes(group_scale_rule=)` | Bayesian hierarchy for small fit groups, curveRbayes >= 0.8.0: `none` (production model) or `plate_count` (1 plate: no plate-level scales; 2 to `group_scale_max_plates` plates: scales of a, d, b, c shrunk to 0.3 x; larger groups: production). Companion `group_scale_max_plates` (5). The form each group used is recorded in `calib_run.params.groups[].group_scale`. Asking for `plate_count` with an older curveRbayes stops the group |
+| `posterior_estimates` | `none` (introduced by history/017) | `fit_calibration_bayes(posterior=)` | Prior-based interval and probability for every sample, curveRbayes >= 0.9.1 and curveRcore >= 0.14.0, Bayesian engine only: `none` (existing columns only) or `on` (fills the twelve `post_*`, `prior_*` and `noise_factor` columns of `calib_samples`; the existing columns do not change). Companions `posterior_zero_prob` (0.05, fixed) and `posterior_min_samples` (20: a group with fewer samples uses a stored prior if one exists, otherwise the wide default prior, `prior_source = default`). What was applied, with the prior used, is recorded in `calib_run.params.groups[].posterior_run`. Asking for `on` with an older curveRbayes stops the group |
+| `apply_prozone` | `true` | mapped to `hook_handling` | legacy: used when `hook_handling` is unresolved (a database that predates that setting) or set by a person at a more specific tier. Was hardcoded `TRUE` |
 | `standard_curve_concentration` | `10000` | `antigen_settings=` / `std_curve_conc=` | top-standard concentration (arbitrary units at the `10000` placeholder). A per-antigen override (tier 5) supplies the real value. The worker keeps a **hard-stop** if this is unresolvable — effectively never fires now that `__system__` seeds `10000`, kept as a low-cost, consistent safety net |
 | `l_asy_min_constraint` / `l_asy_max_constraint` / `l_asy_constraint_method` | `0` / `0` / `default` | (fitter lower-asymptote constraints) | migrated from `xmap_antigen_family`; presently informational unless the fitter consumes them |
 
@@ -306,16 +306,35 @@ but it caches; rebuilds that only change scripts are fast.
 **Schema:** all objects live in the `madi_results` schema. The worker sets
 `search_path=madi_results` on connect.
 
-**One-time migration (out of band, before first run):** apply
-`calib_schema_v1.sql`, then the numbered migrations in `worker/migrations/`
-(003-013, in order; see `worker/migrations/README.md`). It is
-**non-destructive** — it creates only the new `calib_*` tables and touches
-nothing in the legacy `bayes_*` tables.
+**The schema is owned by curveRcore, not by this repository (out of band, before
+first run).** Everything the worker reads and writes is in the schema snapshot released
+with the curveRcore tag that the worker image pins (`CURVERCORE_REF` in
+`.github/workflows/build-worker.yml`): two files, `core_schema.sql` (projects, the raw
+assay tables, the curve registry, the settings functions, the `*_for_fit` input views and
+the trigger-maintained `curve_lookup.multiplate_group_id`) and `calib_schema.sql` (the
+`calib_*` tables). Both are required.
 
-**Also required before first run:** the `*_for_fit` input views
-(`standard_for_fit`, `blank_for_fit`, `sample_for_fit`) and the
-`curve_lookup.multiplate_group_id` column (a trigger-maintained hash used for
-grouping) must exist, since the worker reads the views and groups on that column.
+* **A new database** loads the two files, core first, with `psql -v ON_ERROR_STOP=1 -f`.
+  Fetch them and `SHA256SUMS` from the curveRcore release and check them with
+  `sha256sum -c SHA256SUMS` first. The exact commands are in the `i-spi-deployment`
+  repository.
+* **An existing database** is brought to that schema by a script a person reads and runs:
+  `generate_migration.sh` (installed with curveRcore, in `inst/scripts/`) compares the
+  database with a scratch database built from the snapshot, on the same server, and writes
+  one script. Run it with `psql -v ON_ERROR_STOP=1 -f` as the table owner. The generator
+  only writes: additive changes are in the script, anything that could lose data is a
+  commented REVIEW block, and objects that are not in the snapshot are reported and never
+  dropped.
+* The numbered migrations that used to be in `worker/migrations/` are history in curveRcore
+  (`inst/sql/history/`, with a hash manifest); they are not a way to build a database.
+
+Loading the snapshot or running a generated script only adds objects; it never drops a
+table or deletes a row. The legacy `bayes_*`, `freq_*` and `best_*` tables are not in the
+snapshot and are left alone where they exist.
+
+**Order when rolling a new curveRcore pin:** apply the generated migration to the database
+first, then roll the worker image. The run manifest records the package's schema version, and
+`backfill_point_estimates.R` refuses a database whose recorded `calib_schema` is below it.
 The underlying `*_unmasked` views and the `masked`/`mask_reason` columns on the
 base `xmap_*` / `curve_lookup` tables are **already deployed** on the shared database
 (verified 2026-07-24); confirm the `*_for_fit` views and `multiplate_group_id`
@@ -511,8 +530,9 @@ Redis `--requirepass`, the API, and the worker — or it protects nothing.
 
 ### 12.2 Ordered runbook
 
-1. **Provision PostgreSQL** (or confirm existing) and apply `calib_schema_v1.sql`
-   once. Grant the worker the privileges in §8.
+1. **Provision PostgreSQL** (or confirm existing) and load the schema snapshot of the
+   pinned curveRcore (§8): `core_schema.sql`, then `calib_schema.sql`, or the generated
+   migration for an existing database. Grant the worker the privileges in §8.
 2. **Provision Redis** (single instance or managed). Note host/port/auth.
 3. **Build & push images:** worker (`worker.Dockerfile`) and API. Tag and push to
    `<IMAGE_REGISTRY>`.
@@ -669,6 +689,9 @@ Until the Ingress + middleware are live, test with a port-forward instead:
   reproducible builds.
 - **curveR packages:** installed from `immunoplex/curveR` at build time; pin to a
   release/commit for reproducibility.
+- **Database schema:** curveRcore 0.15.x carries schema 0.9.1 (the earlier migrations 002 to 017
+  and the generated migration lead to it). The worker needs no column added since schema 0.8.0;
+  the ten tables added in 0.9.0 are not written by this worker yet.
 - **`detectCores()` caveat:** see §9.2 — always set `WORKER_CORES` under CPU
   limits.
 

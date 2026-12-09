@@ -3,7 +3,7 @@
 #   api + worker + dedicated Redis; I-SPI posts jobs to /i-spi-compute.
 #   Worker image: curveRcore 0.10.0, curveRfreq 0.6.2, curveRbayes 0.7.0,
 #   curveRweights 0.3.1, CmdStan 2.40.0; database at calib schema 0.7.1
-#   (worker/migrations/ up to 014).
+#   (schema history up to 014, now in curveRcore inst/sql/history).
 #
 # This is the TEMPLATE kept in the public repo. The deployed copy lives in the
 # cluster's private config repo and differs only in:

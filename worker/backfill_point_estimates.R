@@ -15,7 +15,8 @@
 # standards' original job_id unchanged. How close the values are to what the
 # engine would have stored: curveRcore calib_points_SPEC.md, "Backfill".
 #
-# Requires migration 011 (checked: schema_version calib_schema >= 0.7.0) and
+# Requires the 0.7.0 schema (migration 011, now curveRcore history/011; checked: schema_version
+# calib_schema >= the package's) and
 # curveRcore >= 0.7.0. Resumable: a (curve, method) is done once its standards
 # have estimates and its controls exist, so a stopped run picks up where it left off.
 #
@@ -67,7 +68,7 @@ bf_check_schema <- function(conn) {
   ok <- nrow(v) && any(vapply(v$version, function(s)
           utils::compareVersion(s, curveRcore::calib_schema_version()) >= 0, logical(1)))
   if (!ok) stop("calib_schema ", curveRcore::calib_schema_version(),
-                " is not recorded in madi_results.schema_version: apply migration 011 first.")
+                " is not recorded in madi_results.schema_version: bring the database to the curveRcore schema snapshot first (generated migration, see DEPLOYMENT.md section 8).")
   invisible(TRUE)
 }
 

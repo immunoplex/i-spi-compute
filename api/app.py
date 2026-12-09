@@ -21,7 +21,7 @@ Precision-weighting jobs (script_type "weights_bayesian" / "weights_frequentist"
     column names defining the saturated cells, e.g. "timeperiod,agroup").
     Optional: `model` ("multiplicative" (default; unchanged behaviour) |
     "additive" -- the measurement-error model of curveRweights >= 0.3.0, which
-    needs migration 010 and curveRcore >= 0.6.0 in the worker image), `fix_beta1`
+    needs the weights columns of schema 0.6.0 (curveRcore history/010) and curveRcore >= 0.6.0 in the worker image), `fix_beta1`
     ("true" (default) | "false"; additive only), the additive-only switches
     `use_censoring` ("true" (default) | "false"), `patient_effect` ("true"
     (default) | "false") and `fix_kappa` ("false" (default) | "true";

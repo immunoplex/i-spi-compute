@@ -31,7 +31,7 @@ curveR packages carry their own statements of the same kind.
   worker that writes new columns is rolled out, and to the worker refusing to
   run the additive weights model on a database without its columns.
 * **Engineering.** Wrote worker and API code (job types, parameter validation,
-  parallel fitting, progress reporting), the numbered database migrations,
+  parallel fitting, progress reporting), the numbered database migrations (since moved to curveRcore),
   container builds that pin and record the curveR package versions, CI
   workflows, tests and documentation, from instructions given by the
   maintainer.
@@ -57,7 +57,7 @@ curveR packages carry their own statements of the same kind.
    own test suites, including tests that pin pre-existing behaviour, must pass
    unmodified.
 2. **End-to-end checks on disposable infrastructure.** Worker changes are run
-   against a throwaway PostgreSQL database built from the migrations
+   against a throwaway PostgreSQL database built from the curveRcore schema snapshot
    (`worker/tests/e2e_local_pg.sh`) before any shared database is touched.
 3. **Database changes.** Migrations are idempotent and reviewed before they
    are applied; a snapshot of affected rows is taken before any overwrite, and

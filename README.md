@@ -192,9 +192,8 @@ i-spi-compute/
     entrypoint.sh          # verifies curveR + CmdStan, then launches supervisor
     worker.Dockerfile
     requirements.txt
-  db/
-    calib_schema_v1.sql    # one-time migration: creates the calib_* tables
-  worker/migrations/       # numbered follow-on migrations (003-011); see its README.md
+  # The database schema is not here: it is curveRcore's snapshot (core_schema.sql, calib_schema.sql),
+  # released with the pinned curveRcore tag; see DEPLOYMENT.md section 8.
   docker-compose.yml       # local dev stack
   i-spi-compute.k8s.yaml   # Kubernetes manifests (namespace madi-preprod)
   DEPLOYMENT.md            # full deployment & configuration reference
