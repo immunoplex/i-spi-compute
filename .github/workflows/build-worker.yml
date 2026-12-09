@@ -71,7 +71,7 @@ env:
   # unchanged). curveRcore 0.6.0 carries the data contract (weights_contract(),
   # validate_weights_table()) and the DDL; curveRweights 0.3.0 adds the additive
   # measurement-error model, opt-in -- the default model is unchanged. REQUIRES
-  # migration 010 (worker/migrations/010_calib_weights_model.sql) on the DB before an
+  # migration 010 (curveRcore inst/sql/history/010_calib_weights_model.sql) on the DB before an
   # image with these pins runs --model additive; worker_weights.R refuses otherwise.
   # curveRcore 0.7.0 adds calib_controls, the calib_standards estimate columns,
   # control_reference, schema_version and calib_run.manifest: apply migration 011
@@ -107,8 +107,8 @@ env:
   # migration (schema 0.9.1; ten new tables the worker does not write yet); no change to the model
   # code. Apply the generated migration to the database BEFORE rolling an image with this pin: the
   # run manifest records the package's schema version, and backfill_point_estimates.R refuses a
-  # database below it. The numbered migrations in worker/migrations moved to curveRcore's
-  # inst/sql/history (still here until their removal in a later change).
+  # database below it. The numbered migrations that were in worker/migrations are history in
+  # curveRcore's inst/sql/history; schema-check.yml checks the worker against the pinned release's schema.
   CURVERCORE_REF: v0.15.1
   # v0.6.1: robust blank floor (contaminated blanks left out) and outlier-
   # resistant pooled noise terms (frequentist add_prop). v0.6.2: curveRcore 0.9.0.

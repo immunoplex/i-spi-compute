@@ -1,0 +1,86 @@
+# Checks the worker against the database schema of the curveRcore release it pins.
+#
+# curveRcore owns the schema (design: the tested snapshot is the single source). This job
+# fetches the two snapshot files of the pinned release (CURVERCORE_REF in build-worker.yml),
+# verifies their checksums, loads them into a PostgreSQL 16 container (twice, to prove the load
+# is repeatable), and checks that every table, column, view and function the worker declares in
+# worker/schema_uses.R exists with the type the contract gives. A pin older than 0.15.0 has no
+# snapshot assets and fails here by design.
+name: Schema check
+
+on:
+  pull_request:
+    paths:
+      - 'worker/**'
+      - '.github/workflows/build-worker.yml'
+      - '.github/workflows/schema-check.yml'
+  push:
+    branches: ['main']
+    paths:
+      - 'worker/**'
+      - '.github/workflows/build-worker.yml'
+      - '.github/workflows/schema-check.yml'
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: worker_check
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Read the curveRcore pin
+        id: pin
+        run: |
+          REF=$(sed -n 's/^  CURVERCORE_REF: *//p' .github/workflows/build-worker.yml | head -1 | tr -d '[:space:]')
+          test -n "$REF"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "curveRcore pin: $REF"
+
+      - name: Fetch the schema snapshot of the pinned release and check the checksums
+        run: |
+          mkdir snapshot && cd snapshot
+          for f in core_schema.sql calib_schema.sql SHA256SUMS; do
+            curl -fsSL -O "https://github.com/immunoplex/curveRcore/releases/download/${{ steps.pin.outputs.ref }}/${f}"
+          done
+          grep -E ' \*?(core|calib)_schema\.sql$' SHA256SUMS | sha256sum -c -
+
+      - name: Load the snapshot, core first, twice
+        run: |
+          psql -v ON_ERROR_STOP=1 -d postgres -c "CREATE DATABASE ${PGDATABASE}"
+          for i in 1 2; do
+            psql -v ON_ERROR_STOP=1 -q -f snapshot/core_schema.sql
+            psql -v ON_ERROR_STOP=1 -q -f snapshot/calib_schema.sql
+          done
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Install curveRcore at the pin, DBI and RPostgres
+        run: |
+          install.packages(c("remotes", "DBI", "RPostgres"))
+          remotes::install_github("immunoplex/curveRcore@${{ steps.pin.outputs.ref }}", upgrade = "never")
+        shell: Rscript {0}
+
+      - name: Check what the worker declares it uses
+        run: Rscript worker/tests/check_schema_uses.R

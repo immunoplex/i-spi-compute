@@ -9,7 +9,7 @@
 # It is deliberately independent of the save code: if the flattener silently
 # drops rows, writes to the wrong table, or double-writes, this catches it.
 #
-# Targets the schema in calib_schema_v1.sql (madi_results.calib_*).
+# Targets the calib_* schema of the curveRcore snapshot (madi_results.calib_*, calib_schema.sql).
 #
 # USAGE
 #   source("verify_saved.R")

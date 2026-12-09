@@ -5,7 +5,8 @@
 # shared DB). Wrapper: e2e_backfill_pg.sh starts/stops the temp server.
 #
 # Env: PGPORT, PSQL, CORE_DDL_060 (curveRcore 0.6.0 R/calib_schema.sql: the
-# schema before this change), R_LIBS (curveRcore >= 0.7.0, curveRfreq,
+# schema before this change), CORE_HISTORY (curveRcore inst/sql/history, which holds migrations
+# 011 and 012), R_LIBS (curveRcore >= 0.7.0, curveRfreq,
 # curveRbayes), E2E_SKIP_BAYES=1 to skip the Bayesian scenario.
 #
 # The stored fits are made by the real engines and saved with the worker's own
@@ -31,7 +32,8 @@ suppressMessages({ library(DBI); library(RPostgres) })
 port <- Sys.getenv("PGPORT", "54332"); psql <- Sys.getenv("PSQL", "psql")
 ddl060 <- Sys.getenv("CORE_DDL_060")
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
-mig011 <- file.path(here, "..", "migrations", "011_point_estimates_reference_manifest.sql")
+hist <- Sys.getenv("CORE_HISTORY")
+mig011 <- file.path(hist, "011_point_estimates_reference_manifest.sql")
 stopifnot(file.exists(ddl060), file.exists(mig011),
           utils::packageVersion("curveRcore") >= "0.7.0")
 source(file.path(here, "..", "flatten_and_save.R"))
@@ -82,7 +84,7 @@ cols <- dbGetQuery(con, "SELECT column_name FROM information_schema.columns
                           WHERE table_schema='madi_results' AND table_name='calib_controls' ORDER BY ordinal_position")$column_name
 check("M", identical(cols, curveRcore::point_estimates_contract("controls")$column), "calib_controls matches the contract")
 # The backfill requires the installed curveRcore's calib schema (0.7.1 needs 012).
-mig012 <- file.path(here, "..", "migrations", "012_calib_weights_fit_options.sql")
+mig012 <- file.path(hist, "012_calib_weights_fit_options.sql")
 check("M", run_sql(mig012) == 0, "migration 012 applies (calib schema of curveRcore >= 0.7.1)")
 
 # ---- stored fits made by the real engines -------------------------------------

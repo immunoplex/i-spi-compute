@@ -7,7 +7,7 @@
 #
 # Wrapper: e2e_local_pg.sh starts/stops the temp server. Env read here:
 #   PGPORT (default 54331), RSCRIPT, R_LIBS (library with curveRcore >= 0.6.0 and
-#   curveRweights >= 0.3.0), CORE_DDL (path to curveRcore R/calib_schema.sql).
+#   curveRweights >= 0.3.0), CORE_DDL (path to curveRcore inst/sql/calib_schema.sql).
 #
 # Scenarios
 #   A  default job (no --model)        -> multiplicative rows; additive cols NULL

@@ -4,7 +4,7 @@
 # stop and delete it. Never touches any shared database.
 #
 #   R_LIBS=/path/to/lib-with-curveRcore-0.6.0-and-curveRweights-0.3.0 \
-#   CORE_DDL=/path/to/curveRcore/R/calib_schema.sql \
+#   CORE_DDL=/path/to/curveRcore/inst/sql/calib_schema.sql \
 #   worker/tests/e2e_local_pg.sh
 #
 # Optional: PG_BIN (dir with initdb/pg_ctl), RSCRIPT, PGPORT (default 54331).
@@ -13,7 +13,7 @@ set -euo pipefail
 PG_BIN="${PG_BIN:-/c/Program Files/PostgreSQL/16/bin}"
 RSCRIPT="${RSCRIPT:-Rscript}"
 PGPORT="${PGPORT:-54331}"
-: "${CORE_DDL:?set CORE_DDL to curveRcore/R/calib_schema.sql}"
+: "${CORE_DDL:?set CORE_DDL to curveRcore/inst/sql/calib_schema.sql}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 D="$(mktemp -d)"
 trap '"$PG_BIN/pg_ctl" -D "$D/data" -m fast stop >/dev/null 2>&1 || true; rm -rf "$D"' EXIT

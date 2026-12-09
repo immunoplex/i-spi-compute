@@ -397,9 +397,10 @@ FIT_DIAG_COLS <- c("rhat_max", "n_divergent", "ess_min", "ident_sd_ratio",
     if (length(m)) paste0(tbl[[k]], ": ", paste(m, collapse = ", "))
   }))
   if (length(miss)) {
-    msg <- paste0("madi_results weights tables lack column(s) -- apply ",
-                  "worker/migrations/010_calib_weights_model.sql and ",
-                  "012_calib_weights_fit_options.sql (fit options and diagnostics) first: ",
+    msg <- paste0("madi_results weights tables lack column(s) -- bring the database to the ",
+                  "curveRcore schema snapshot with a generated migration (curveRcore ",
+                  "inst/scripts/generate_migration.sh; history/010_calib_weights_model.sql and ",
+                  "012_calib_weights_fit_options.sql describe the columns: model, fit options and diagnostics) first: ",
                   paste(miss, collapse = "; "))
     if (identical(model, "additive")) stop(msg)
     message("note: ", msg, " (multiplicative rows will be written without them)")
