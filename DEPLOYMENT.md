@@ -37,7 +37,9 @@ external database.
 ```
 
 **Flow:** the API validates a job request, writes a job hash to Redis, and
-pushes the `job_id` onto the queue. A worker's supervisor `BLPOP`s the id, reads
+pushes the `job_id` onto the queue (fit jobs on `ispi:batch:queue`, `patterns` jobs on
+`ispi:batch:queue:low`). A worker's supervisor `BLPOP`s both keys, in that order, so a patterns
+job is taken only when no other job is waiting; it reads
 the hash, resolves `script_type` → worker script + `--method`, spawns the R
 worker with CLI args, polls the R-written progress file, mirrors progress into
 the Redis job hash, and marks the job `completed`/`failed`. The R worker reads
@@ -149,7 +151,8 @@ uses `dev-key-immunoplex` — **never rely on this in production.**
 
 | Key | Type | Contents |
 | --- | --- | --- |
-| `ispi:batch:queue` | list | FIFO of `job_id`s awaiting a worker (`RPUSH`/`BLPOP`) |
+| `ispi:batch:queue` | list | FIFO of `job_id`s awaiting a worker (`RPUSH`/`BLPOP`): fit jobs and every job type except `patterns` |
+| `ispi:batch:queue:low` | list | FIFO of `patterns` job ids. A worker blocks on `BLPOP ispi:batch:queue ispi:batch:queue:low`, so it takes one of these only when the first list is empty. A job already running is never interrupted |
 | `ispi:job:{job_id}` | hash | Full job state (status, progress, timing, params, error) |
 | `ispi:jobs` | zset | All `job_id`s scored by `created_at` (newest-first listing) |
 
@@ -257,6 +260,7 @@ Redis job hash, adding `elapsed_minutes`, `eta_minutes`, `eta_display`,
 | `DB_USER` | `postgres` | yes | no | PostgreSQL user |
 | `DB_PASSWORD` | (unset) | yes | **yes** | PostgreSQL password |
 | `DB_SSLMODE` | `disable` | prod: `require` | no | libpq sslmode |
+| `AUTO_PATTERNS_AFTER_FIT` | `false` | no | no | When `true`, a `bayesian` or `frequentist` job that ends with exit code 0 queues one `patterns` job on the low queue with the same `curve_ids` (`trigger` `after_fit`, `source_job_id` = the fit job). Off by default: rolling an image never starts writing diagnostics until this is set. Weights jobs and patterns jobs never queue one. A failure to queue it is logged and never fails the fit |
 | `PROGRESS_DIR` | `/tmp` | no | no | Progress-file directory (shared conceptually between R and supervisor) |
 | `OUTPUT_DIR` | `/data/calib` | no | no | **Legacy/ignored** by the curveR worker |
 | `WORKER_CORES` | (unset) | **under CPU limits: yes** | no | Hard cap on cores. Caps R `mc.cores` **and** Stan `parallel_chains`. Set to the container's CPU limit. See §9.2 |
