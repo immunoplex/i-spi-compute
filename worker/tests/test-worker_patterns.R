@@ -1,6 +1,6 @@
 # Tests for worker_patterns.R: the sequence of one experiment's evaluation, on a scratch PostgreSQL.
 #   PGHOST=... PGPORT=... PGUSER=... PSQL=.../psql Rscript -e 'testthat::test_file("worker/tests/test-worker_patterns.R")'
-# Skipped when there is no server. Needs curveRpatterns >= 0.2.0 and curveRcore >= 0.16.0 installed
+# Skipped when there is no server. Needs curveRpatterns >= 0.3.0 and curveRcore >= 0.17.1 installed
 # (the schema snapshot of curveRcore is loaded). The fit-dependent steps (fetch, report) are replaced
 # by a small report; everything else (lock, stamps, hash, rules, insert, promote, prune, failure) is real.
 
@@ -35,7 +35,7 @@ n_of <- function(con, tb, where = "true") DBI::dbGetQuery(con, sprintf("SELECT c
 
 # a report of the shape fit_diag_report() returns, for curves 1 and 2 (both methods), with no patterns
 fake_report <- function(...) {
-  unit <- function(name, method) list(unit = name, method = method, group = "G", job_id = "J", n_plates = 2L, plates = c("pa", "pb"),
+  unit <- function(name, method) list(unit = name, method = method, group = "00000000-0000-0000-0000-00000000000a", job_id = "J", n_plates = 2L, plates = c("pa", "pb"),
     curve_ids = c("1", "2"), fallback_ids = character(), fallback = FALSE,
     tables = list(plate_params = data.frame(plate = c("pa", "pb"), a = c(.1, .2)), population = data.frame(term = "mu", estimate = 1)))
   list(units = list(b = unit("bayes/G/J", "bayesian"), f = unit("freq/G/J", "frequentist")),
@@ -56,10 +56,13 @@ test_that("the first run writes and is current; an identical second run is skipp
   cur <- curveRpatterns::fit_diag_current_run(con, 16L, "S", "E")
   expect_equal(c(cur$status, cur$trigger), c("ok", "manual")); expect_equal(cur$run_id, r1$run_id)
   expect_equal(n_of(con, "calib_diag_curve", paste("run_id =", r1$run_id)), 4L)       # 2 curves x 2 methods
+  expect_equal(n_of(con, "calib_diag_group", paste("run_id =", r1$run_id)), 2L)       # one per fit unit (2 methods), not per curve
   expect_equal(run1(con)$status, "skipped_unchanged"); expect_equal(n_of(con, "calib_diag_run"), 1L)
   r3 <- run1(con, force = TRUE); expect_equal(r3$status, "written"); expect_equal(n_of(con, "calib_diag_run", "is_current"), 1L)
   expect_equal(curveRpatterns::fit_diag_current_run(con, 16L, "S", "E")$run_id, r3$run_id)
   expect_equal(n_of(con, "calib_diag_rules"), 1L)                                      # published once
+  expect_equal(n_of(con, "calib_diag_curve", paste("run_id <>", r3$run_id)), 0L)       # keep = 1: only the current run's detail stays
+  expect_equal(n_of(con, "calib_diag_group"), 2L)                                      # and its group rows
 })
 
 test_that("a settings change makes the next run write", {
