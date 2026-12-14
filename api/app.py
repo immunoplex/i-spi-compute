@@ -79,7 +79,8 @@ REDIS_DB = int(os.getenv("REDIS_DB", "0"))
 # API Key — if not set, generate a random one and log it on startup
 API_KEY = os.getenv("API_KEY", "")
 
-QUEUE_KEY = "ispi:batch:queue"
+QUEUE_KEY = "ispi:batch:queue"            # fit jobs (and every job type except patterns)
+LOW_QUEUE_KEY = "ispi:batch:queue:low"    # patterns jobs: a worker takes one only when QUEUE_KEY is empty
 JOB_PREFIX = "ispi:job:"
 JOB_INDEX_KEY = "ispi:jobs"  # sorted set of all job_ids by created_at
 
@@ -258,6 +259,15 @@ class JobSubmission(BaseModel):
 
 
 PATTERNS_PARAMS = ("force", "trigger", "source_job_id")
+
+
+def queue_for(script_type: str) -> tuple[str, str]:
+    """(redis key, label) of the queue a job of this script_type goes to.
+
+    Patterns jobs only read stored fits, so they go to the low-priority key: the
+    workers ask for both keys in order and take a patterns job only when no other
+    job is waiting."""
+    return (LOW_QUEUE_KEY, "low") if script_type == "patterns" else (QUEUE_KEY, "fit")
 PATTERNS_TRIGGERS = ("after_fit", "manual", "recompute", "backfill", "settings")
 NOISE_MODELS = ("constant", "add_prop")
 GROUP_SCALE_RULES = ("none", "plate_count")
@@ -288,6 +298,9 @@ class JobStatus(BaseModel):
     job_id: str
     status: str
     script_type: str = "bayesian"
+    # Which queue the job was put on: "fit" (taken first) or "low" (patterns jobs, taken only
+    # when no fit-queue job is waiting). The queue view sorts by this, then by created_at.
+    queue: str = "fit"
 
     # The batch this job fits
     curve_ids: list[int] = []
@@ -401,10 +414,12 @@ def submit_job(
     r = get_redis()
     job_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
+    queue_key, queue_label = queue_for(submission.script_type)
 
     job_data = {
         "job_id": job_id,
         "status": "queued",
+        "queue": queue_label,
         "script_type": submission.script_type,
         "curve_ids": json.dumps(submission.curve_ids),
         "multiplate_group_ids": json.dumps(submission.multiplate_group_ids or []),
@@ -425,7 +440,7 @@ def submit_job(
     pipe = r.pipeline()
     pipe.hset(f"{JOB_PREFIX}{job_id}", mapping=job_data)
     pipe.zadd(JOB_INDEX_KEY, {job_id: datetime.now(timezone.utc).timestamp()})
-    pipe.rpush(QUEUE_KEY, job_id)
+    pipe.rpush(queue_key, job_id)
     pipe.execute()
 
     logger.info(
@@ -549,6 +564,7 @@ def _job_data_to_status(data: dict) -> JobStatus:
         job_id=data.get("job_id", ""),
         status=data.get("status", "unknown"),
         script_type=data.get("script_type", "bayesian"),
+        queue=data.get("queue") or "fit",
         curve_ids=[int(c) for c in curve_ids],
         multiplate_group_ids=([str(g) for g in group_ids] if group_ids else None),
         n_curves=int(data.get("n_curves", len(curve_ids) or 0)),

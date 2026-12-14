@@ -24,6 +24,7 @@ import time
 import signal
 import logging
 import subprocess
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -45,8 +46,17 @@ REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
 REDIS_AUTH = os.getenv("REDIS_AUTH", "")
 REDIS_DB = int(os.getenv("REDIS_DB", "0"))
 
-QUEUE_KEY = "ispi:batch:queue"
+QUEUE_KEY = "ispi:batch:queue"            # fit jobs (everything except patterns)
+LOW_QUEUE_KEY = "ispi:batch:queue:low"    # patterns jobs: taken only when QUEUE_KEY is empty
 JOB_PREFIX = "ispi:job:"
+JOB_INDEX_KEY = "ispi:jobs"               # sorted set of all job_ids by created_at (as the API)
+
+# After a fit job finishes with exit code 0 the supervisor puts one `patterns` job on the low
+# queue with the same curve_ids (trigger after_fit, source_job_id = the fit job). OFF unless
+# AUTO_PATTERNS_AFTER_FIT is true, so rolling an image never changes what runs until it is set.
+AUTO_PATTERNS_AFTER_FIT = os.getenv("AUTO_PATTERNS_AFTER_FIT", "false").strip().lower() in ("1", "true", "yes")
+# Fits only: weights jobs do not change a fit, and a patterns job must not enqueue another.
+AUTO_PATTERNS_FROM = ("bayesian", "frequentist")
 
 PROGRESS_DIR = Path(os.getenv("PROGRESS_DIR", "/tmp"))
 
@@ -112,6 +122,57 @@ def get_redis() -> redis.Redis:
         db=REDIS_DB,
         decode_responses=True,
     )
+
+
+def pop_job(r: redis.Redis, timeout: int = 5):
+    """Block for the next job: (key, job_id), or None on timeout.
+
+    Both keys, in this order: Redis serves the first non-empty list, so a job on the low
+    key is taken only when the fit key is empty, whatever the push order."""
+    return r.blpop([QUEUE_KEY, LOW_QUEUE_KEY], timeout=timeout)
+
+
+def enqueue_patterns_after_fit(r: redis.Redis, fit_job_id: str, script_type: str, curve_ids: list):
+    """Queue one patterns job for the curves a fit job just fitted. Returns its job_id, or None.
+
+    Never raises: a failure here must not turn a finished fit into a failed job. The patterns
+    job is an ordinary job hash (same fields as the API writes) on the low queue; it appears in
+    the job index, so list_jobs and cancel see it like any other job."""
+    if not AUTO_PATTERNS_AFTER_FIT or script_type not in AUTO_PATTERNS_FROM or not curve_ids:
+        return None
+    try:
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc).isoformat()
+        data = {
+            "job_id": job_id,
+            "status": "queued",
+            "queue": "low",
+            "script_type": "patterns",
+            "curve_ids": json.dumps(curve_ids),
+            "multiplate_group_ids": "[]",
+            "n_curves": str(len(curve_ids)),
+            "params": json.dumps({"trigger": "after_fit", "source_job_id": fit_job_id}),
+            "cdan_cv_threshold": "20.0",
+            "created_at": now,
+            "started_at": "",
+            "completed_at": "",
+            "progress": "0/0",
+            "total_combos": str(len(curve_ids)),
+            "completed_combos": "0",
+            "current_group": "",
+            "output_path": "",
+            "error": "",
+        }
+        pipe = r.pipeline()
+        pipe.hset(f"{JOB_PREFIX}{job_id}", mapping=data)
+        pipe.zadd(JOB_INDEX_KEY, {job_id: datetime.now(timezone.utc).timestamp()})
+        pipe.rpush(LOW_QUEUE_KEY, job_id)
+        pipe.execute()
+        logger.info("Queued patterns job %s after fit job %s (%d curves)", job_id, fit_job_id, len(curve_ids))
+        return job_id
+    except Exception:
+        logger.exception("Could not queue the patterns job after fit job %s; the fit is unaffected", fit_job_id)
+        return None
 
 
 def update_job(r: redis.Redis, job_id: str, **fields):
@@ -387,6 +448,7 @@ def run_job(r: redis.Redis, job_id: str, job_data: dict):
                 output_path=output_paths,
             )
             logger.info("Job %s completed successfully. Output: %s", job_id, output_paths)
+            enqueue_patterns_after_fit(r, job_id, script_type, curve_ids)
         else:
             # R script failed — include tail of output in error
             error_msg = "\n".join(output_lines[-50:])
@@ -421,7 +483,8 @@ def main():
     logger.info("=" * 60)
     logger.info("i-spi-compute — Worker starting")
     logger.info("  Redis: %s:%s/%s", REDIS_HOST, REDIS_PORT, REDIS_DB)
-    logger.info("  Queue: %s", QUEUE_KEY)
+    logger.info("  Queues: %s, then %s (patterns)", QUEUE_KEY, LOW_QUEUE_KEY)
+    logger.info("  Patterns job after each fit: %s", "on" if AUTO_PATTERNS_AFTER_FIT else "off")
     logger.info("  Scripts: %s", ", ".join(
         f"{k} → {v[1].name}" for k, v in SCRIPT_REGISTRY.items()
     ))
@@ -437,12 +500,12 @@ def main():
         logger.error("Cannot connect to Redis at %s:%s", REDIS_HOST, REDIS_PORT)
         sys.exit(1)
 
-    logger.info("Waiting for jobs on queue: %s", QUEUE_KEY)
+    logger.info("Waiting for jobs on queues: %s, %s", QUEUE_KEY, LOW_QUEUE_KEY)
 
     while not _shutdown:
         try:
             # Blocking pop with 5-second timeout so we can check _shutdown
-            result = r.blpop(QUEUE_KEY, timeout=5)
+            result = pop_job(r, timeout=5)
             if result is None:
                 continue  # Timeout, loop back to check _shutdown
 

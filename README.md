@@ -33,9 +33,10 @@ end this tier serves.
              │ RPUSH job_id
              ▼
   ┌────────────────────┐
-  │  i-spi-compute-redis │  Queue: ispi:batch:queue
+  │  i-spi-compute-redis │  Queues: ispi:batch:queue (fits)
+  │                      │          ispi:batch:queue:low (patterns)
   └──────────┬─────────┘
-             │ BLPOP
+             │ BLPOP (both keys, in that order)
              ▼
   ┌──────────────────────┐
   │  i-spi-compute-worker  │
@@ -235,8 +236,14 @@ cannot affect a fit. `params` (all optional): `force` (`"true"` re-evaluates eve
 unchanged), `trigger` (`after_fit`, `manual`, `recompute`, `backfill`, `settings`), `source_job_id`.
 The worker owns the transaction; the order is the one in the curveRpatterns design note (lock, input hash,
 skip if unchanged, publish rules, fetch, report, write, promote, prune). A failure is written as a failed run
-and the previous current run stays. Needs schema 0.11.1 (curveRcore 0.17.1); only the current run is kept. Not yet automatic: a second
-queue key and the enqueue after a fit job are a separate change.
+and the previous current run stays. Needs schema 0.11.1 (curveRcore 0.17.1); only the current run is kept. A `patterns` job goes on a
+**second queue key** (`ispi:batch:queue:low`); a worker asks for both keys in order, so it takes a patterns job only
+when no other job is waiting (one that has started is not interrupted). The job record has a `queue` field (`fit` or
+`low`) so a queue view can list fit jobs first, then patterns jobs. **Automatic enqueue:** with
+`AUTO_PATTERNS_AFTER_FIT=true` on the worker, a `bayesian` or `frequentist` job that ends with exit code 0 queues one
+`patterns` job with the same `curve_ids` (`trigger` `after_fit`, `source_job_id` the fit job); it is off by default.
+Several fit jobs for one experiment queue several patterns jobs; after the first, the others find the inputs unchanged
+and are skipped.
 
 ## Docker Operations
 
