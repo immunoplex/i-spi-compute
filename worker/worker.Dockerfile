@@ -226,7 +226,7 @@ RUN R -e "for (m in c('logistic4','logistic5','loglogistic4','loglogistic5','gom
 # worker_weights.R sources flatten_and_save.R too (for .append()), same reason.
 WORKDIR /app
 COPY supervisor.py entrypoint.sh \
-     worker_curveR.R worker_weights.R flatten_and_save.R verify_saved.R \
+     worker_curveR.R worker_weights.R worker_patterns.R flatten_and_save.R verify_saved.R \
      point_estimates.R backfill_point_estimates.R \
      ./
 RUN chmod +x entrypoint.sh
