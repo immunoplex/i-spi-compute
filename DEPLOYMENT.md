@@ -327,6 +327,33 @@ the trigger-maintained `curve_lookup.multiplate_group_id`) and `calib_schema.sql
   dropped.
 * The numbered migrations that used to be in `worker/migrations/` are history in curveRcore
   (`inst/sql/history/`, with a hash manifest); they are not a way to build a database.
+* **Data scripts run before the generated script.** A release that replaces a table the
+  generator cannot change ships a reviewed script in curveRcore's `inst/sql/data/` (for example
+  `0.16.0_drop_empty_diagnostics_tables.sql`, which refuses to run if a table holds a row). Read
+  the release NEWS; run such a script first, then generate the migration, because the generated
+  script checks the structure fingerprint of the database it was generated for.
+* **Grants are not part of the schema.** The snapshot and the generated migration create tables
+  but grant nothing, and the database has no default privileges. A table created by a migration
+  belongs to the role that ran it and nobody else can read or write it, so the worker and the
+  application fail with "permission denied" on first use. After every migration that adds a
+  table, grant the same privileges the existing `calib_*` tables carry, and check them:
+
+  ```sql
+  -- the application role (the worker connects as it) reads and writes the stored results
+  GRANT SELECT, INSERT, UPDATE, DELETE ON madi_results.<new table> TO ispi_app;
+  -- check against a table that works:
+  \dp madi_results.calib_diag_rules      -- ispi_app=arwd/<owner>
+  \dp madi_results.<new table>           -- must show the same
+  ```
+
+  The tables of schema 0.11.1 that need it are `calib_diag_run`, `calib_diag_curve`,
+  `calib_diag_group`, `calib_diag_pattern`, `calib_diag_finding` and `calib_diag_action`.
+  An identity column needs no extra grant; if a table uses a separate sequence, also
+  `GRANT USAGE ON SEQUENCE ... TO ispi_app`. A role that only reads (a reporting or
+  verification role) gets `SELECT` and nothing more.
+* **Order for a release that changes the schema:** data script (if the NEWS names one), generated
+  migration, grants, then roll the worker image. Verify by generating the migration again: it must
+  report no executable statements.
 
 Loading the snapshot or running a generated script only adds objects; it never drops a
 table or deletes a row. The legacy `bayes_*`, `freq_*` and `best_*` tables are not in the
