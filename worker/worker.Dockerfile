@@ -106,11 +106,15 @@ LABEL io.immunoplex.curvercore.ref="${CURVERCORE_REF}" \
 # prematurely. Does not fix the underlying slowness (likely proxy/DPI
 # throttling on large binary transfers) -- just stops it from masquerading
 # as a hard failure.
-RUN R -e "options(timeout = 300); remotes::install_github('immunoplex/curveRcore@${CURVERCORE_REF}', upgrade='never', force=TRUE)"
+RUN --mount=type=secret,id=github_pat,required=false \
+    if [ -s /run/secrets/github_pat ]; then export GITHUB_PAT="$(cat /run/secrets/github_pat)"; fi; \
+    R -e "options(timeout = 300); remotes::install_github('immunoplex/curveRcore@${CURVERCORE_REF}', upgrade='never', force=TRUE)"
 
 # Fitters, each pinned, FORCED to rebuild against the curveRcore just installed.
 # curveRbayes compiles Stan; it stays after CmdStan (installed above).
-RUN R -e "message('installing fitters against curveRcore ', packageVersion('curveRcore')); \
+RUN --mount=type=secret,id=github_pat,required=false \
+    if [ -s /run/secrets/github_pat ]; then export GITHUB_PAT="$(cat /run/secrets/github_pat)"; fi; \
+    R -e "message('installing fitters against curveRcore ', packageVersion('curveRcore')); \
           options(timeout = 300); \
           remotes::install_github(c( \
             'immunoplex/curveRfreq@${CURVERFREQ_REF}', \
@@ -121,7 +125,9 @@ RUN R -e "message('installing fitters against curveRcore ', packageVersion('curv
 # after it. The worker does not call it yet (the `patterns` job type comes later), so
 # it is inert at runtime for now, like curveRweights was when it was first pinned; it
 # is installed and verified now so the image carries the pinned version.
-RUN R -e "options(timeout = 300); \
+RUN --mount=type=secret,id=github_pat,required=false \
+    if [ -s /run/secrets/github_pat ]; then export GITHUB_PAT="$(cat /run/secrets/github_pat)"; fi; \
+    R -e "options(timeout = 300); \
           remotes::install_github('immunoplex/curveRpatterns@${CURVERPATTERNS_REF}', upgrade='never', force=TRUE)"
 
 # Hard verify: fail the BUILD (loudly) if any required package can't load, so a
