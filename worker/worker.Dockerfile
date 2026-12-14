@@ -68,7 +68,7 @@ ENV CMDSTAN=/opt/cmdstan/current
 # Installed after CmdStan so curveRbayes' Stan build succeeds.
 #
 # Each package has its OWN ref build-arg so it can be pinned independently. All
-# four packages (curveRcore / curveRfreq / curveRbayes / curveRweights) are now
+# four packages (curveRcore / curveRfreq / curveRbayes / curveRweights) and curveRpatterns are now
 # pinned to release tags by CI (see build-worker.yml) for reproducible builds.
 # curveRweights was previously left tracking 'main' and left out of the hard-
 # verify list below (it was installed but never actually loaded by any worker
@@ -83,16 +83,18 @@ ENV CMDSTAN=/opt/cmdstan/current
 # cache-busts ONLY that layer (and the layers after it). force=TRUE additionally
 # guarantees the fitters are recompiled against the curveRcore just installed,
 # even when a DESCRIPTION Version string is unchanged.
-ARG CURVERCORE_REF=v0.15.1
+ARG CURVERCORE_REF=v0.15.2
 ARG CURVERFREQ_REF=v0.6.2
 ARG CURVERBAYES_REF=v0.9.2
 ARG CURVERWEIGHTS_REF=v0.3.1
+ARG CURVERPATTERNS_REF=v0.1.0
 
 # Record the package versions in the image (CI also sets these as labels).
 LABEL io.immunoplex.curvercore.ref="${CURVERCORE_REF}" \
       io.immunoplex.curverfreq.ref="${CURVERFREQ_REF}" \
       io.immunoplex.curverbayes.ref="${CURVERBAYES_REF}" \
-      io.immunoplex.curverweights.ref="${CURVERWEIGHTS_REF}"
+      io.immunoplex.curverweights.ref="${CURVERWEIGHTS_REF}" \
+      io.immunoplex.curverpatterns.ref="${CURVERPATTERNS_REF}"
 
 # curveRcore first — the fitters build against it.
 # R's download.file() default timeout is 60s (getOption("timeout")). The
@@ -115,14 +117,29 @@ RUN R -e "message('installing fitters against curveRcore ', packageVersion('curv
             'immunoplex/curveRbayes@${CURVERBAYES_REF}', \
             'immunoplex/curveRweights@${CURVERWEIGHTS_REF}'), upgrade='never', force=TRUE)"
 
+# curveRpatterns (fit-pattern findings) needs curveRcore >= 0.15.2 and is installed
+# after it. The worker does not call it yet (the `patterns` job type comes later), so
+# it is inert at runtime for now, like curveRweights was when it was first pinned; it
+# is installed and verified now so the image carries the pinned version.
+RUN R -e "options(timeout = 300); \
+          remotes::install_github('immunoplex/curveRpatterns@${CURVERPATTERNS_REF}', upgrade='never', force=TRUE)"
+
 # Hard verify: fail the BUILD (loudly) if any required package can't load, so a
 # silent partial install can never reach runtime again. curveRweights is in
 # this list now (see note above) -- it backs worker_weights.R for real.
-RUN R -e "pkgs <- c('curveRcore','curveRfreq','curveRbayes','curveRweights'); \
+RUN R -e "pkgs <- c('curveRcore','curveRfreq','curveRbayes','curveRweights','curveRpatterns'); \
           ok <- vapply(pkgs, requireNamespace, logical(1), quietly=TRUE); \
           if (!all(ok)) { cat('MISSING:', paste(pkgs[!ok], collapse=', '), '\n'); quit(status=1) }; \
           for (p in pkgs) cat(sprintf('  %s %s\n', p, as.character(packageVersion(p)))); \
           cat('curveR packages OK\n')"
+
+# curveRpatterns 0.1.0: the exported functions of the release. Fail the BUILD if an older
+# package or a different one slipped in.
+RUN R -e "if (packageVersion('curveRpatterns') < '0.1.0') { cat('need curveRpatterns >= 0.1.0\n'); quit(status=1) }; \
+          fns <- c('fit_diag_fetch','schema_uses','check_fetch_schema','cards_docs_build'); \
+          miss <- fns[!fns %in% getNamespaceExports('curveRpatterns')]; \
+          if (length(miss)) { cat('curveRpatterns missing:', paste(miss, collapse=', '), '\n'); quit(status=1) }; \
+          cat('curveRpatterns contract OK:', as.character(packageVersion('curveRpatterns')), '\n')"
 
 # Contract verify: worker_curveR.R calls the curveR 0.5.0 API (censoring,
 # predictive intervals, decision_cutoff / n_interval_draws / interval_seed).
