@@ -689,9 +689,9 @@ Until the Ingress + middleware are live, test with a port-forward instead:
   reproducible builds.
 - **curveR packages:** installed from `immunoplex/curveR` at build time; pin to a
   release/commit for reproducibility.
-- **Database schema:** curveRcore 0.16.x carries schema 0.10.0 (the earlier migrations 002 to 017
-  and the generated migrations lead to it; 0.16.0 replaces the five empty diagnostics tables, so apply its drop script before the generated migration). The worker needs no column added since schema 0.8.0;
-  the tables added in 0.9.0 and 0.10.0 are not written by this worker yet.
+- **Database schema:** curveRcore 0.17.1 carries schema 0.11.1 (the earlier migrations 002 to 017
+  and the generated migrations lead to it; 0.16.0 replaces the five empty diagnostics tables, so apply its drop script before the generated migration; 0.17.x adds `calib_diag_group`). The worker needs no column added since schema 0.8.0;
+  the `patterns` job writes the `calib_diag_*` tables and nothing else; the other tables added in 0.9.0 and 0.10.0 are not written by this worker yet.
 - **`detectCores()` caveat:** see §9.2 — always set `WORKER_CORES` under CPU
   limits.
 
