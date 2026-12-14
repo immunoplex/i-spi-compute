@@ -73,6 +73,10 @@ SCRIPT_REGISTRY = {
     "frequentist":         ("Rscript", SCRIPTS_DIR / "worker_curveR.R", "frequentist"),
     "weights_bayesian":    ("Rscript", SCRIPTS_DIR / "worker_weights.R", "bayesian"),
     "weights_frequentist": ("Rscript", SCRIPTS_DIR / "worker_weights.R", "frequentist"),
+    # curveRpatterns: evaluates the fit patterns of the experiments the curve_ids belong to and
+    # writes the calib_diag_* rows (one per curve_id and method). Separate process; reads stored
+    # fits only, so it can never touch a fit. No --method (it covers both methods).
+    "patterns":            ("Rscript", SCRIPTS_DIR / "worker_patterns.R", None),
     # "qc_report": ("python3", SCRIPTS_DIR / "worker_qc.py", None),
 }
 

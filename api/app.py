@@ -159,7 +159,9 @@ class JobSubmission(BaseModel):
             "curveRweights precision weights from already-persisted "
             "calib_samples for that method (see module docstring) -- a fully "
             "separate job from calibration, never affecting its status or "
-            "data. More can be registered in the worker's SCRIPT_REGISTRY."
+            "data. 'patterns' evaluates the fit patterns of the experiments the "
+            "curve_ids belong to (curveRpatterns) and stores them per curve_id and "
+            "method; params: force, trigger, source_job_id. More can be registered in the worker's SCRIPT_REGISTRY."
         ),
     )
     params: dict = Field(
@@ -236,11 +238,27 @@ class JobSubmission(BaseModel):
                 raise ValueError(
                     "params.posterior_estimates must be one of: " + ", ".join(POSTERIOR_MODES)
                     + " (got %r)" % (self.params["posterior_estimates"],))
+        # Patterns jobs (curveRpatterns): the batch is curve_ids as always; the worker finds the
+        # experiments through curve_lookup. Only these params are meaningful; anything else is
+        # refused rather than passed on to the worker as a stray --key.
+        if self.script_type == "patterns":
+            extra = sorted(set(self.params) - set(PATTERNS_PARAMS))
+            if extra:
+                raise ValueError("params for a patterns job may only be: " + ", ".join(PATTERNS_PARAMS)
+                                 + " (got " + ", ".join(extra) + ")")
+            if "force" in self.params and str(self.params["force"]).strip().lower() not in ("true", "false"):
+                raise ValueError("params.force must be 'true' or 'false' (got %r)" % (self.params["force"],))
+            if "trigger" in self.params and str(self.params["trigger"]) not in PATTERNS_TRIGGERS:
+                raise ValueError("params.trigger must be one of: " + ", ".join(PATTERNS_TRIGGERS)
+                                 + " (got %r)" % (self.params["trigger"],))
+            return
         # Merge the CV% shorthand into params unless the caller set it explicitly.
         if "cdan_cv" not in self.params:
             self.params["cdan_cv"] = self.cdan_cv_threshold
 
 
+PATTERNS_PARAMS = ("force", "trigger", "source_job_id")
+PATTERNS_TRIGGERS = ("after_fit", "manual", "recompute", "backfill", "settings")
 NOISE_MODELS = ("constant", "add_prop")
 GROUP_SCALE_RULES = ("none", "plate_count")
 POSTERIOR_MODES = ("none", "on")

@@ -226,6 +226,18 @@ with `total_combos`/`completed_combos`; exit 0 on success), add one line to
 `SCRIPT_REGISTRY`, `COPY` it in the worker Dockerfile, and submit with that
 `script_type`.
 
+## The `patterns` job (curveRpatterns)
+
+`script_type: "patterns"` evaluates the fit patterns of the experiments the submitted `curve_ids` belong to
+(resolved through `curve_lookup`) and stores the result in the `calib_diag_*` tables, **one row per
+`curve_id` and `method`**. It is a separate process (`worker_patterns.R`) that only reads stored fits, so it
+cannot affect a fit. `params` (all optional): `force` (`"true"` re-evaluates even if the inputs are
+unchanged), `trigger` (`after_fit`, `manual`, `recompute`, `backfill`, `settings`), `source_job_id`.
+The worker owns the transaction; the order is the one in the curveRpatterns design note (lock, input hash,
+skip if unchanged, publish rules, fetch, report, write, promote, prune). A failure is written as a failed run
+and the previous current run stays. Needs schema 0.10.0 (curveRcore 0.16.0). Not yet automatic: a second
+queue key and the enqueue after a fit job are a separate change.
+
 ## Docker Operations
 
 ```bash
