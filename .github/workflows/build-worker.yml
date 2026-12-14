@@ -251,6 +251,10 @@ jobs:
             CMDSTAN_VERSION=${{ env.CMDSTAN_VERSION }}
             WORKER_VERSION=${{ github.ref_name }}
             WORKER_COMMIT=${{ github.sha }}
+          # The workflow token authenticates the GitHub API calls of the R package installs
+          # (60 requests an hour per IP without it). Available to those build steps only.
+          secrets: |
+            github_pat=${{ secrets.GITHUB_TOKEN }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
