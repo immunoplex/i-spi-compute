@@ -1,0 +1,51 @@
+# Tests of the two-queue routing and the automatic patterns job (worker/tests/test_queue.py), on a real
+# Redis, with the package versions the API and the worker images pin. No R, no database.
+name: Queue tests
+
+on:
+  pull_request:
+    paths:
+      - 'api/**'
+      - 'worker/supervisor.py'
+      - 'worker/tests/test_queue.py'
+      - '.github/workflows/queue-tests.yml'
+  push:
+    branches: ['main']
+    paths:
+      - 'api/**'
+      - 'worker/supervisor.py'
+      - 'worker/tests/test_queue.py'
+      - '.github/workflows/queue-tests.yml'
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install the pinned packages
+        # the same pins as api/requirements.txt and worker/requirements.txt (uvicorn is not imported)
+        run: pip install fastapi==0.115.6 pydantic==2.10.3 redis==5.2.1
+      - name: Check the pins have not drifted from the requirements files
+        run: |
+          for p in fastapi==0.115.6 pydantic==2.10.3; do grep -qx "$p" api/requirements.txt || { echo "api/requirements.txt no longer pins $p; update this workflow"; exit 1; }; done
+          grep -qx "redis==5.2.1" api/requirements.txt && grep -qx "redis==5.2.1" worker/requirements.txt || { echo "redis pin changed; update this workflow"; exit 1; }
+      - name: Run the queue tests
+        env:
+          TEST_REDIS_PORT: '6379'
+        run: python -m unittest worker/tests/test_queue.py -v
