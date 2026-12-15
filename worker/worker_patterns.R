@@ -72,7 +72,10 @@ experiments_of <- function(conn, curve_ids) {
 
 # One experiment, the sequence above. `fns` lets a test replace the two steps that need fitted data
 # (fetch and report); everything else is the package's own function on the worker's connection.
-# Returns list(status = "written" | "skipped_unchanged" | "failed", run_id, seconds, error).
+# Returns list(status = "written" | "skipped_unchanged" | "skipped_no_fits" | "failed", run_id, seconds, error).
+# An experiment whose curves have no stored fits has nothing to evaluate: it is skipped, nothing is
+# stored for it and it does not fail the job (curveRpatterns >= 0.3.1 signals it with the class
+# fit_diag_no_fits; before that it was an ordinary error and recorded as a failure).
 run_patterns_experiment <- function(conn, project, study, experiment, force = FALSE,
                                     trigger = "after_fit", source_job_id = NA_character_,
                                     fns = list(fetch = curveRpatterns::fit_diag_fetch,
@@ -104,6 +107,9 @@ run_patterns_experiment <- function(conn, project, study, experiment, force = FA
     curveRpatterns::fit_diag_prune(conn, project, study, experiment)                    # 9
     DBI::dbCommit(conn)                                                                 # 10
     list(status = "written", run_id = run_id, seconds = secs(), error = NA_character_)
+  }, fit_diag_no_fits = function(e) {
+    try(DBI::dbRollback(conn), silent = TRUE)
+    list(status = "skipped_no_fits", run_id = NA_real_, seconds = secs(), error = NA_character_)
   }, error = function(e) {
     try(DBI::dbRollback(conn), silent = TRUE)
     msg <- conditionMessage(e)
@@ -120,6 +126,14 @@ run_patterns_experiment <- function(conn, project, study, experiment, force = FA
   out
 }
 
+# What a job reports when its experiments are done: only a failed experiment fails the job; a skip
+# (no fits) is not a failure. `statuses` are the statuses run_patterns_experiment() returned.
+job_outcome <- function(statuses) {
+  failed <- sum(statuses == "failed"); skipped <- sum(statuses == "skipped_no_fits")
+  list(failed = failed, skipped = skipped, state = if (failed > 0L) "failed" else "completed",
+       exit = if (failed > 0L) 1L else 0L)
+}
+
 main <- function() {
   P <- parse_args()
   force <- tolower(P$force) %in% c("true", "t", "1", "yes")
@@ -130,20 +144,23 @@ main <- function() {
   if (!nrow(ex)) stop("none of the curve_ids is in curve_lookup")
   message(sprintf("patterns job %s: %d curve_id(s) -> %d experiment(s)%s", P$job_id, length(ids), nrow(ex),
                   if (force) " (force)" else ""))
-  total <- nrow(ex); done <- 0L; failed <- 0L
+  total <- nrow(ex); done <- 0L; statuses <- character()
   write_progress(P$progress_dir, P$job_id, total, done, "running")
   for (i in seq_len(total)) {
     tag <- sprintf("%s/%s/%s", ex$project_id[i], ex$study_accession[i], ex$experiment_accession[i])
     r <- run_patterns_experiment(conn, ex$project_id[i], ex$study_accession[i], ex$experiment_accession[i],
                                  force = force, trigger = P$trigger, source_job_id = P$source_job_id)
-    message(sprintf("  %s: %s%s (%.1fs)", tag, r$status, if (!is.na(r$error)) paste0(" -- ", r$error) else "", r$seconds))
-    if (identical(r$status, "failed")) failed <- failed + 1L
+    message(sprintf("  %s: %s%s (%.1fs)", tag, r$status,
+                    if (!is.na(r$error)) paste0(" -- ", r$error) else if (identical(r$status, "skipped_no_fits")) " -- no stored fits to evaluate" else "",
+                    r$seconds))
+    statuses <- c(statuses, r$status)
     done <- done + 1L
     write_progress(P$progress_dir, P$job_id, total, done, "running", cur = tag)
   }
-  write_progress(P$progress_dir, P$job_id, total, done, if (failed) "failed" else "completed")
-  message(sprintf("==== DONE -- %d experiment(s), %d failed ====", total, failed))
-  if (failed > 0L) 1L else 0L
+  o <- job_outcome(statuses)
+  write_progress(P$progress_dir, P$job_id, total, done, o$state)
+  message(sprintf("==== DONE -- %d experiment(s), %d failed, %d skipped (no fits) ====", total, o$failed, o$skipped))
+  o$exit
 }
 
 .source_only <- identical(Sys.getenv("WORKER_SOURCE_ONLY"), "1") || isTRUE(getOption("worker_patterns.source_only", FALSE))
