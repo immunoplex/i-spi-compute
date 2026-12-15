@@ -133,11 +133,11 @@ env:
   # v0.9.2: explicit post_status = no_lloq for fit groups without an LLOQ; requires curveRcore 0.14.1.
   CURVERBAYES_REF: v0.9.2
   CURVERWEIGHTS_REF: v0.3.1
-  # curveRpatterns v0.3.1: the fit-pattern findings plus the read, table and write API; the shared group part is
+  # curveRpatterns v0.3.2: the fit-pattern findings plus the read, table and write API; the shared group part is
   # stored once and one run is kept by default (needs curveRcore 0.17.1). 0.3.1: the first-run card library
   # publication no longer collides between workers, and an experiment without fits is signalled as
   # fit_diag_no_fits (the worker skips it). Used by the `patterns` job type.
-  CURVERPATTERNS_REF: v0.3.1
+  CURVERPATTERNS_REF: v0.3.2
   # CmdStan used to compile the Stan models. Pinned for reproducible builds; see
   # the CmdStan section of worker/worker.Dockerfile.
   CMDSTAN_VERSION: 2.40.0
@@ -225,7 +225,7 @@ jobs:
           # Branch pushes -> :main (unchanged). Tag vX.Y.Z -> :X.Y.Z and :X.Y.
           # Tag pushes also get :X.Y.Z-core<v>-freq<v>-bayes<v>-weights<v>, so a
           # manifest or docker-compose file can pin an image by the curveR package
-          # versions inside it (e.g. 1.9.1-core0.17.1-freq0.6.2-bayes0.9.2-weights0.3.1-patterns0.3.1).
+          # versions inside it (e.g. 1.9.2-core0.17.1-freq0.6.2-bayes0.9.2-weights0.3.1-patterns0.3.2).
           # latest=false: don't auto-move a :latest tag (preprod pins explicit
           # versions in the manifest). Flip to latest=auto if you want :latest.
           tags: |
