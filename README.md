@@ -236,7 +236,8 @@ cannot affect a fit. `params` (all optional): `force` (`"true"` re-evaluates eve
 unchanged), `trigger` (`after_fit`, `manual`, `recompute`, `backfill`, `settings`), `source_job_id`.
 The worker owns the transaction; the order is the one in the curveRpatterns design note (lock, input hash,
 skip if unchanged, publish rules, fetch, report, write, promote, prune). A failure is written as a failed run
-and the previous current run stays. Needs schema 0.11.1 (curveRcore 0.17.1); only the current run is kept. A `patterns` job goes on a
+and the previous current run stays. An experiment whose curves have no stored fits is **skipped** (nothing is stored,
+no failed run) and does not fail the job; the log names it and the closing line counts the skips (curveRpatterns 0.3.1). Needs schema 0.11.1 (curveRcore 0.17.1); only the current run is kept. A `patterns` job goes on a
 **second queue key** (`ispi:batch:queue:low`); a worker asks for both keys in order, so it takes a patterns job only
 when no other job is waiting (one that has started is not interrupted). The job record has a `queue` field (`fit` or
 `low`) so a queue view can list fit jobs first, then patterns jobs. **Automatic enqueue:** with
