@@ -1,6 +1,6 @@
 # Tests for worker_patterns.R: the sequence of one experiment's evaluation, on a scratch PostgreSQL.
 #   PGHOST=... PGPORT=... PGUSER=... PSQL=.../psql Rscript -e 'testthat::test_file("worker/tests/test-worker_patterns.R")'
-# Skipped when there is no server. Needs curveRpatterns >= 0.3.0 and curveRcore >= 0.17.1 installed
+# Skipped when there is no server. Needs curveRpatterns >= 0.3.0 (>= 0.3.1 for the no-fits test) and curveRcore >= 0.17.1 installed
 # (the schema snapshot of curveRcore is loaded). The fit-dependent steps (fetch, report) are replaced
 # by a small report; everything else (lock, stamps, hash, rules, insert, promote, prune, failure) is real.
 
@@ -91,6 +91,34 @@ test_that("a curve_id that is not in curve_lookup is refused by the database and
   rep <- function(...) { r <- fake_report(); r$units$b$curve_ids <- c("1", "999"); r }
   r <- run_patterns_experiment(con, 16L, "S", "E", fns = list(fetch = function(...) list(), report = function(d, scope, all_curves) rep()))
   expect_equal(r$status, "failed"); expect_equal(n_of(con, "calib_diag_curve"), 0L); expect_equal(n_of(con, "calib_diag_run", "is_current"), 0L)
+})
+
+test_that("an experiment without fits is skipped: nothing stored, the previous current run stays, the job does not fail", {
+  testthat::skip_if_not("fit_diag_no_fits" %in% all.names(body(curveRpatterns::fit_diag_tables)) ||
+                          any(grepl("fit_diag_no_fits", deparse(body(curveRpatterns::fit_diag_tables)), fixed = TRUE)),
+                        "curveRpatterns >= 0.3.1 is needed (it signals fit_diag_no_fits)")
+  s <- scratch_db(); con <- s$con
+  no_fits <- list(fetch = function(...) list(), report = function(d, scope, all_curves) { r <- fake_report(); r$units <- list(); r })
+  r <- run_patterns_experiment(con, 16L, "S", "E", fns = no_fits)
+  expect_equal(r$status, "skipped_no_fits"); expect_true(is.na(r$error))
+  expect_equal(n_of(con, "calib_diag_run"), 0L)                                         # no run header, failed or otherwise
+  expect_equal(n_of(con, "calib_diag_rules"), 0L)                                       # rolled back with the rest
+  good <- run1(con); expect_equal(good$status, "written")
+  r2 <- run_patterns_experiment(con, 16L, "S", "E", force = TRUE, fns = no_fits)
+  expect_equal(r2$status, "skipped_no_fits")
+  expect_equal(curveRpatterns::fit_diag_current_run(con, 16L, "S", "E")$run_id, good$run_id)   # fits gone later: the old run stays
+  expect_equal(n_of(con, "calib_diag_run"), 1L)
+  # a real failure is still a failure
+  bad <- run_patterns_experiment(con, 16L, "S", "E", force = TRUE, fns = list(fetch = function(...) stop("boom"), report = function(...) fake_report()))
+  expect_equal(bad$status, "failed")
+})
+
+test_that("only a failed experiment fails the job; a skip does not", {
+  o <- job_outcome(c("written", "skipped_no_fits", "skipped_unchanged"))
+  expect_equal(c(o$failed, o$skipped, o$exit), c(0, 1, 0)); expect_equal(o$state, "completed")
+  o <- job_outcome(c("written", "skipped_no_fits", "failed"))
+  expect_equal(c(o$failed, o$skipped, o$exit), c(1, 1, 1)); expect_equal(o$state, "failed")
+  expect_equal(job_outcome(character())$state, "completed")
 })
 
 test_that("curve_ids resolve to experiments through curve_lookup, once each", {
