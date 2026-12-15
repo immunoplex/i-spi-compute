@@ -1,6 +1,6 @@
 # Tests for worker_patterns.R: the sequence of one experiment's evaluation, on a scratch PostgreSQL.
 #   PGHOST=... PGPORT=... PGUSER=... PSQL=.../psql Rscript -e 'testthat::test_file("worker/tests/test-worker_patterns.R")'
-# Skipped when there is no server. Needs curveRpatterns >= 0.3.0 (>= 0.3.1 for the no-fits test) and curveRcore >= 0.17.1 installed
+# Skipped when there is no server. Needs curveRpatterns >= 0.3.0 (>= 0.3.1 for the no-fits test, >= 0.3.2 for the library-version test) and curveRcore >= 0.17.1 installed
 # (the schema snapshot of curveRcore is loaded). The fit-dependent steps (fetch, report) are replaced
 # by a small report; everything else (lock, stamps, hash, rules, insert, promote, prune, failure) is real.
 
@@ -91,6 +91,17 @@ test_that("a curve_id that is not in curve_lookup is refused by the database and
   rep <- function(...) { r <- fake_report(); r$units$b$curve_ids <- c("1", "999"); r }
   r <- run_patterns_experiment(con, 16L, "S", "E", fns = list(fetch = function(...) list(), report = function(d, scope, all_curves) rep()))
   expect_equal(r$status, "failed"); expect_equal(n_of(con, "calib_diag_curve"), 0L); expect_equal(n_of(con, "calib_diag_run", "is_current"), 0L)
+})
+
+test_that("a library published by an older package release is found unchanged: the next run writes (0.3.1 failed here)", {
+  testthat::skip_if_not(utils::packageVersion("curveRpatterns") >= "0.3.2", "curveRpatterns >= 0.3.2 is needed")
+  s <- scratch_db(); con <- s$con
+  expect_equal(run1(con)$status, "written")                                             # publishes the card library
+  DBI::dbExecute(con, "UPDATE madi_results.calib_diag_rules SET engine_version = '0.0.1'")   # as if an older release had published it
+  r <- run1(con, force = TRUE)
+  expect_equal(r$status, "written", info = r$error)                                     # was: failed, "already published with different content"
+  expect_equal(n_of(con, "calib_diag_rules"), 1L)
+  expect_equal(DBI::dbGetQuery(con, "SELECT engine_version FROM madi_results.calib_diag_rules")$engine_version, "0.0.1")
 })
 
 test_that("an experiment without fits is skipped: nothing stored, the previous current run stays, the job does not fail", {
