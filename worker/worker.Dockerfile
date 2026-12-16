@@ -87,7 +87,7 @@ ARG CURVERCORE_REF=v0.17.1
 ARG CURVERFREQ_REF=v0.6.2
 ARG CURVERBAYES_REF=v0.9.2
 ARG CURVERWEIGHTS_REF=v0.3.1
-ARG CURVERPATTERNS_REF=v0.5.0
+ARG CURVERPATTERNS_REF=v0.6.0
 
 # Record the package versions in the image (CI also sets these as labels).
 LABEL io.immunoplex.curvercore.ref="${CURVERCORE_REF}" \
@@ -138,13 +138,14 @@ RUN R -e "pkgs <- c('curveRcore','curveRfreq','curveRbayes','curveRweights','cur
           for (p in pkgs) cat(sprintf('  %s %s\n', p, as.character(packageVersion(p)))); \
           cat('curveR packages OK\n')"
 
-# curveRpatterns 0.5.0: the exported functions of the release (read, table and write API; the group part is
+# curveRpatterns 0.6.0: the exported functions of the release (read, table and write API; the group part is
 # stored once; fit_diag_no_fits is signalled for an experiment without fits, which the patterns worker skips;
 # a new package release finds the published card library unchanged: 0.3.1 did not, and stopped every evaluation;
 # 0.4.0: the unit's own pattern results are stored in calib_diag_group.group_json;
-# 0.5.0: rule version cards-1.1 publishes two curated settings lists with the card library).
+# 0.5.0: rule version cards-1.1 publishes two curated settings lists with the card library;
+# 0.6.0: rule version cards-1.2, every cited reference links to a literature note).
 # Fail the BUILD if an older package or a different one slipped in.
-RUN R -e "if (packageVersion('curveRpatterns') < '0.5.0') { cat('need curveRpatterns >= 0.5.0\n'); quit(status=1) }; \
+RUN R -e "if (packageVersion('curveRpatterns') < '0.6.0') { cat('need curveRpatterns >= 0.6.0\n'); quit(status=1) }; \
           if (packageVersion('curveRcore') < '0.17.1') { cat('need curveRcore >= 0.17.1 (calib_diag_group)\n'); quit(status=1) }; \
           fns <- c('fit_diag_fetch','schema_uses','check_fetch_schema','cards_docs_build', \
                    'fit_diag_stamps','fit_diag_input_hash','fit_diag_report','fit_diag_tables', \
